@@ -1,0 +1,106 @@
+{
+    "common": {
+        "name": "tasker",
+        "version": "0.0.1",
+        "news": {
+            "0.0.1": {
+                "en": "initial release",
+                "de": "Erstveröffentlichung",
+                "ru": "Начальная версия",
+                "pt": "lançamento inicial",
+                "nl": "Eerste uitgave",
+                "fr": "Première version",
+                "it": "Versione iniziale",
+                "es": "Versión inicial",
+                "pl": "Pierwsze wydanie",
+                "uk": "Початкова версія",
+                "zh-cn": "首次出版"
+            }
+        },
+        "titleLang": {
+            "en": "Tasker",
+            "de": "Tasker",
+            "ru": "Таскер",
+            "pt": "Tasker",
+            "nl": "Tasker",
+            "fr": "Tâcheur",
+            "it": "Tasker",
+            "es": "Tasker",
+            "pl": "Zadanie",
+            "uk": "Tasker",
+            "zh-cn": "塔斯克"
+        },
+        "desc": {
+            "en": "tasker",
+            "de": "Tasker",
+            "ru": "надсмотрщик",
+            "pt": "tarefador",
+            "nl": "taaker",
+            "fr": "tâcheur",
+            "it": "tasker",
+            "es": "tarea",
+            "pl": "zadanie",
+            "uk": "виконавець завдань",
+            "zh-cn": "任务执行者"
+        },
+        "authors": ["SimonFischer04 <simi.fischa@gmail.com>"],
+        "keywords": ["tasker"],
+        "licenseInformation": {
+            "type": "free",
+            "license": "MIT"
+        },
+        "platform": "Javascript/Node.js",
+        "icon": "tasker.png",
+        "enabled": true,
+        "extIcon": "https://raw.githubusercontent.com/SimonFischer04/ioBroker.tasker/main/admin/tasker.png",
+        "readme": "https://github.com/SimonFischer04/ioBroker.tasker/blob/main/README.md",
+        "loglevel": "info",
+        "tier": 3,
+        "mode": "daemon",
+        "type": "iot-systems",
+        "compact": true,
+        "connectionType": "local",
+        "dataSource": "poll",
+        "adminUI": {
+            "config": "json"
+        },
+        "dependencies": [
+            {
+                "js-controller": ">=6.0.11"
+            }
+        ],
+        "globalDependencies": [
+            {
+                "admin": ">=7.0.23"
+            }
+        ]
+    },
+    "native": {
+        "option1": true,
+        "option2": "42"
+    },
+    "objects": [],
+    "instanceObjects": [
+        {
+            "_id": "info",
+            "type": "channel",
+            "common": {
+                "name": "Information"
+            },
+            "native": {}
+        },
+        {
+            "_id": "info.connection",
+            "type": "state",
+            "common": {
+                "role": "indicator.connected",
+                "name": "Device or service connected",
+                "type": "boolean",
+                "read": true,
+                "write": false,
+                "def": false
+            },
+            "native": {}
+        }
+    ]
+}
