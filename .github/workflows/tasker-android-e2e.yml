@@ -1,0 +1,66 @@
+name: Tasker Android E2E
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tasker-android-e2e.yml'
+      - 'admin/Tasker.prj.xml'
+      - 'package*.json'
+      - 'io-package.json'
+      - 'src/**'
+      - 'tasker/**'
+      - 'test/android/**'
+  workflow_dispatch:
+
+concurrency:
+  group: tasker-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TASKER_APK_VERSION: '6.7.8'
+      TASKER_APK_SHA256: 7978b18684621e065e49bd93add992dd2f785e719a9756bae4ef0977bd25da1f
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.x'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Download the official Tasker APK
+        run: |
+          apk="$RUNNER_TEMP/Tasker.apk"
+          curl --fail --location --retry 3 --max-time 120 \
+            "https://tasker.joaoapps.com/releases/direct/Tasker.${TASKER_APK_VERSION}.apk" --output "$apk"
+          printf '%s  %s\n' "$TASKER_APK_SHA256" "$apk" | sha256sum --check
+      - name: Enable KVM access for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -w /dev/kvm
+      - name: Run ioBroker against Tasker in Android
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          script: bash test/android/run.sh
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: tasker-android-diagnostics
+          path: ${{ runner.temp }}/tasker-android-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7

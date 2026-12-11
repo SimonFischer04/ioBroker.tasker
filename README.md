@@ -57,6 +57,8 @@ npm run build
 npm run test:integration
 ```
 
+The **Tasker Android E2E** workflow runs on relevant pull requests and can also be started in GitHub Actions. It installs the pinned official Tasker direct build in an Android emulator, imports the bundled project, and checks pairing, signed handler installation, task execution, display control and command errors against a real ioBroker test instance. Failed runs attach Android logs and the UI hierarchy for diagnosis.
+
 For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem <handler-version>` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
 
 Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
