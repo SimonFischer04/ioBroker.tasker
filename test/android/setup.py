@@ -92,7 +92,10 @@ def finish_onboarding():
             print(f'Tasker onboarding ({app or "transition"}): {" | ".join(labels)[:400]}', flush=True)
             previous_screen = description
 
-        if app in {'com.android.settings', 'com.android.chrome'}:
+        if "Pixel Launcher isn't responding" in labels:
+            press(wait_node(**{'resource-id': 'android:id/aerr_close'}))
+            launch()
+        elif app in {'com.android.settings', 'com.android.chrome'}:
             key('BACK')
         elif app in {'com.android.permissioncontroller', 'com.google.android.permissioncontroller'}:
             button = next((node for node in nodes if node.get('text') in {'While using the app', 'Allow'}), None)

@@ -53,6 +53,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          cores: 3
+          ram-size: 3072M
           disable-linux-hw-accel: false
           script: bash test/android/run.sh
       - uses: actions/upload-artifact@v6
