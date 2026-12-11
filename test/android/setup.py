@@ -84,8 +84,7 @@ def finish_onboarding():
     previous_screen = None
     while time.monotonic() < deadline:
         nodes = screen()
-        focus = re.search(r'mCurrentFocus=.*? u\d+ ([\w.]+)/', shell('dumpsys', 'window', 'windows'))
-        app = focus.group(1) if focus else ''
+        app = nodes[0].get('package', '') if nodes else ''
         labels = [node.get('text') for node in nodes if node.get('text')]
         description = (app, labels)
         if description != previous_screen:
@@ -113,7 +112,9 @@ def finish_onboarding():
                 start, end = ('1750', '600') if scrolled % 4 < 2 else ('600', '1750')
                 shell('input', 'swipe', '540', start, '540', end, '350')
                 scrolled += 1
-        elif (button := find(nodes, text='Accept')) is not None and find(nodes, text='Disclaimer') is not None:
+        elif (button := find(nodes, text='Accept')) is not None and (
+            'Disclaimer' in labels or "Don't Accept" in labels
+        ):
             press(button)
         elif (button := find(nodes, text='Proceed')) is not None:
             press(button)
