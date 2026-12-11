@@ -46,6 +46,8 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 - **Project.** The Device Manager compares the installed and bundled project revisions. It shows the reason for a manual reimport and links to the XML. Import it in Tasker and confirm replacing the **ioBroker** project. Run **ioBroker Setup** to restore the saved token if needed.
 - **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
 
+Project v3 pins a new signing key. Reimport it once if the device has a previous development export.
+
 ## Development
 
 ```sh
@@ -56,7 +58,7 @@ npm run build
 npm run test:integration
 ```
 
-For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem 2` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
+For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem 4` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
 
 Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 

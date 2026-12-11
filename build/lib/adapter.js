@@ -234,10 +234,15 @@ class Tasker extends utils.Adapter {
   }
   async saveDevice(device) {
     const { id, endpoint, settings } = device;
-    await this.extendObjectAsync(devicePath(id), {
+    const path = devicePath(id);
+    const object = await this.getObjectAsync(path);
+    const existing = (object == null ? void 0 : object.type) === "device" ? object : void 0;
+    await this.setObjectAsync(path, {
+      ...existing,
       type: "device",
-      common: { name: settings.name },
+      common: { ...existing == null ? void 0 : existing.common, name: settings.name },
       native: {
+        ...existing == null ? void 0 : existing.native,
         host: endpoint.host,
         port: endpoint.port,
         encryptedToken: this.encrypt(endpoint.token),
