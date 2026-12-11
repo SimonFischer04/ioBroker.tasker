@@ -192,11 +192,13 @@ tests.integration(path.join(__dirname, '..'), {
                     'handler was not installed',
                 );
                 await until(
-                    async () => (await value(direct, 'info.taskerUpdateAvailable')) === true,
-                    'missing direct APK update',
+                    async () =>
+                        (await value(direct, 'info.taskerVersion')) === '6.6.18' &&
+                        (await value(direct, 'info.taskerLatestVersion')) === '6.7.8' &&
+                        (await value(direct, 'info.taskerUpdateAvailable')) === true &&
+                        (await value(direct, 'info.taskerDownloadUrl')) === `${downloadArchive}Tasker.6.7.8.apk`,
+                    'direct APK update states did not reach the expected values',
                 );
-                assert.equal(await value(direct, 'info.taskerVersion'), '6.6.18');
-                assert.equal(await value(direct, 'info.taskerDownloadUrl'), `${downloadArchive}Tasker.6.7.8.apk`);
                 await until(
                     async () => (await value(tablet, 'info.handlerVersion')) === String(release.version),
                     'existing handler did not update',
