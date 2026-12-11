@@ -81,10 +81,25 @@ def finish_onboarding():
     launch()
     deadline = time.monotonic() + 180
     scrolled = 0
+    previous_screen = None
     while time.monotonic() < deadline:
         nodes = screen()
-        if any(node.get('package') in {'com.android.settings', 'com.android.chrome'} for node in nodes):
+        focus = re.search(r'mCurrentFocus=.*? u\d+ ([\w.]+)/', shell('dumpsys', 'window', 'windows'))
+        app = focus.group(1) if focus else ''
+        labels = [node.get('text') for node in nodes if node.get('text')]
+        description = (app, labels)
+        if description != previous_screen:
+            print(f'Tasker onboarding ({app or "transition"}): {" | ".join(labels)[:400]}', flush=True)
+            previous_screen = description
+
+        if app in {'com.android.settings', 'com.android.chrome'}:
             key('BACK')
+        elif app in {'com.android.permissioncontroller', 'com.google.android.permissioncontroller'}:
+            button = next((node for node in nodes if node.get('text') in {'While using the app', 'Allow'}), None)
+            if button is not None:
+                press(button)
+        elif app and app not in {PACKAGE, 'android'}:
+            launch()
         elif find(nodes, text='Make Your Choice') is not None:
             press(wait_node(**{'content-desc': 'Tasker'}))
         elif find(nodes, text='Check all checkboxes to proceed') is not None:
@@ -130,6 +145,8 @@ def prepare(apk, token_path):
     adb('wait-for-device')
     if shell('id', '-u') != '0':
         raise RuntimeError('The test requires a Google APIs emulator with adb root')
+    adb('logcat', '-G', '8M')
+    adb('logcat', '-c')
     adb('install', '-g', str(apk))
     for operation in ('MANAGE_EXTERNAL_STORAGE', 'SYSTEM_ALERT_WINDOW', 'WRITE_SETTINGS'):
         shell('appops', 'set', PACKAGE, operation, 'allow')

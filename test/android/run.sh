@@ -13,7 +13,8 @@ cleanup() {
     if (( status != 0 )); then
         local diagnostics="$RUNNER_TEMP/tasker-android-diagnostics"
         mkdir -p "$diagnostics"
-        adb logcat -d -t 2000 | sed -E 's/[0-9a-fA-F]{64}/[redacted]/g' > "$diagnostics/logcat.txt" || true
+        adb logcat -d -b main -b system -b crash \
+            | sed -E 's/[0-9a-fA-F]{64}/[redacted]/g' > "$diagnostics/logcat.txt" || true
         adb shell uiautomator dump /data/local/tmp/iobroker-tasker-final.xml >/dev/null 2>&1 || true
         adb shell cat /data/local/tmp/iobroker-tasker-final.xml 2>/dev/null \
             | sed -E 's/[0-9a-fA-F]{64}/[redacted]/g' > "$diagnostics/screen.xml" || true
