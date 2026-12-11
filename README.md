@@ -30,7 +30,7 @@ Device IDs remain stable when their name or network address changes. Each device
 | `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
 | `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |
 
-Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. An acknowledgment confirms the command response. Use `status.display` for the actual screen state.
+Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. The adapter acknowledges the write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged and `info.lastError` reports the error. The adapter does not retry the command. Use `status.display` to check the screen state reported by Tasker. If a command times out, check the device before retrying because the task may already have run.
 
 ## MCP help
 
@@ -46,8 +46,6 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 - **Project.** The Device Manager compares the installed and bundled project revisions. It shows the reason for a manual reimport and links to the XML. Import it in Tasker and confirm replacing the **ioBroker** project. Run **ioBroker Setup** to restore the saved token if needed.
 - **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
 
-Project v3 pins a new signing key. Reimport it once if the device has a previous development export.
-
 ## Development
 
 ```sh
@@ -58,7 +56,7 @@ npm run build
 npm run test:integration
 ```
 
-For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem 4` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
+For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem <handler-version>` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
 
 Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 

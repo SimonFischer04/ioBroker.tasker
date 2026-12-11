@@ -1,7 +1,0 @@
-{
-  "version": 3,
-  "sources": ["../src/main.ts"],
-  "sourcesContent": ["import type { AdapterOptions } from '@iobroker/adapter-core';\nimport { Tasker } from './lib/adapter';\n\nif (require.main !== module) {\n    module.exports = (options?: Partial<AdapterOptions>) => new Tasker(options);\n} else {\n    new Tasker();\n}\n"],
-  "mappings": ";AACA,qBAAuB;AAEvB,IAAI,QAAQ,SAAS,QAAQ;AACzB,SAAO,UAAU,CAAC,YAAsC,IAAI,sBAAO,OAAO;AAC9E,OAAO;AACH,MAAI,sBAAO;AACf;",
-  "names": []
-}
