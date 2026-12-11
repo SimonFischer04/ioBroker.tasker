@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -7,18 +8,21 @@ const projectFile = 'admin/Tasker.prj.xml';
 const handlerFile = 'tasker/handler-release.json';
 const publicKeyFile = 'tasker/release-public.pem';
 const [keyPath, versionArg, ...flags] = process.argv.slice(2);
+const releaseBuild = keyPath === '--release' && versionArg === undefined;
 const replacingKey = flags.length === 1 && flags[0] === '--new-project-key';
 const project = JSON.parse(read('tasker/project.json'));
+const handlerVersion = versionArg === undefined ? project.handlerVersion : Number(versionArg);
 const positiveRevision = value => Number.isSafeInteger(value) && value >= 1 && value <= 2_147_483_647;
 
 if (
     !keyPath ||
-    !/^[1-9]\d*$/.test(versionArg ?? '') ||
-    !positiveRevision(Number(versionArg)) ||
+    (keyPath === '--release' && !releaseBuild) ||
+    (versionArg !== undefined && !/^[1-9]\d*$/.test(versionArg)) ||
+    !positiveRevision(handlerVersion) ||
     (flags.length && !replacingKey)
 ) {
     throw new Error(
-        'Usage: npm run build:phone -- <RSA private key PEM> <positive handler version> [--new-project-key]',
+        'Usage: npm run build:phone -- <RSA private key PEM> [handler version] [--new-project-key], or npm run build:phone -- --release',
     );
 }
 if (
@@ -30,7 +34,24 @@ if (
     throw new Error('Invalid Tasker project revision metadata.');
 }
 
-const key = createPrivateKey(readFileSync(keyPath));
+let key;
+if (releaseBuild) {
+    const pem = process.env.TASKER_RELEASE_PRIVATE_KEY?.trim();
+    delete process.env.TASKER_RELEASE_PRIVATE_KEY;
+    if (!pem) {
+        throw new Error('Set the TASKER_RELEASE_PRIVATE_KEY Actions secret to the release private key in PEM format.');
+    }
+    if (!existsSync(file(publicKeyFile))) {
+        throw new Error('Commit the Tasker release public key before signing in CI.');
+    }
+    try {
+        key = createPrivateKey(pem);
+    } catch {
+        throw new Error('TASKER_RELEASE_PRIVATE_KEY must contain a valid private key in PEM format.');
+    }
+} else {
+    key = createPrivateKey(readFileSync(keyPath));
+}
 if (key.asymmetricKeyType !== 'rsa' || key.asymmetricKeyDetails.modulusLength < 2048) {
     throw new Error('Use an RSA release key with at least 2048 bits.');
 }
@@ -49,22 +70,63 @@ const script = readFileSync(file('tasker/handler.js'));
 if (script.length < 1 || script.length > 65_536) {
     throw new Error('The handler must contain 1 to 65536 bytes.');
 }
-const manifest = JSON.stringify({
-    protocolVersion: 1,
-    minProjectVersion: project.minProjectVersionForHandler,
-    version: Number(versionArg),
-    size: script.length,
-    sha256: createHash('sha256').update(script).digest('hex'),
-});
-if (existsSync(file(handlerFile))) {
-    const oldManifest = JSON.parse(JSON.parse(read(handlerFile)).manifest);
+function manifestFor(source, version, minProjectVersion) {
+    return JSON.stringify({
+        protocolVersion: 1,
+        minProjectVersion,
+        version,
+        size: source.length,
+        sha256: createHash('sha256').update(source).digest('hex'),
+    });
+}
+
+const manifest = manifestFor(script, handlerVersion, project.minProjectVersionForHandler);
+
+function checkHandlerRevision(previous, sameSigningKey, reference) {
+    const previousManifest = JSON.parse(previous);
     if (
-        Number(versionArg) < oldManifest.version ||
-        (Number(versionArg) === oldManifest.version && (!sameKey || manifest !== JSON.stringify(oldManifest)))
+        handlerVersion < previousManifest.version ||
+        (handlerVersion === previousManifest.version &&
+            (!sameSigningKey || manifest !== JSON.stringify(previousManifest)))
     ) {
-        throw new Error('Increase the handler version before signing a different handler.');
+        throw new Error(`Increase the handler version before signing a change to the handler from ${reference}.`);
     }
 }
+
+if (existsSync(file(handlerFile))) {
+    checkHandlerRevision(JSON.parse(read(handlerFile)).manifest, sameKey, 'the checked-in package');
+}
+
+if (releaseBuild && process.env.GITHUB_REF_TYPE === 'tag') {
+    const gitOptions = { cwd: file(''), stdio: ['ignore', 'pipe', 'ignore'] };
+    const tags = execFileSync('git', ['tag', '--list', 'v*'], gitOptions).toString('utf8').trim().split('\n');
+    const show = (tag, path) => execFileSync('git', ['show', `${tag}:${path}`], gitOptions);
+    // A previous CI release can have shipped a handler newer than the bundle in Git.
+    for (const tag of tags) {
+        if (tag === process.env.GITHUB_REF_NAME || !/^v\d+\.\d+\.\d+(?:-[\da-z.-]+)?$/i.test(tag)) {
+            continue;
+        }
+        let tagProject;
+        try {
+            tagProject = JSON.parse(show(tag, 'tasker/project.json'));
+        } catch (error) {
+            if (error.status === 128) {
+                continue; // This tag predates the Tasker project.
+            }
+            throw error;
+        }
+        const taggedManifest =
+            tagProject.handlerVersion === undefined
+                ? JSON.parse(show(tag, handlerFile)).manifest
+                : manifestFor(
+                      show(tag, 'tasker/handler.js'),
+                      tagProject.handlerVersion,
+                      tagProject.minProjectVersionForHandler,
+                  );
+        checkHandlerRevision(taggedManifest, show(tag, publicKeyFile).toString('utf8') === publicPem, tag);
+    }
+}
+
 const release = {
     manifest,
     signature: sign('sha256', Buffer.from(manifest), key).toString('base64'),
@@ -185,13 +247,19 @@ ${actions(setup)}
 </TaskerData>
 `;
 
-if (existsSync(file(projectFile))) {
+if (releaseBuild) {
+    if (!existsSync(file(projectFile)) || readFileSync(file(projectFile), 'utf8') !== xml) {
+        throw new Error('Generate and commit the current Tasker project XML before signing a release.');
+    }
+} else if (existsSync(file(projectFile))) {
     const previousXml = readFileSync(file(projectFile), 'utf8');
     const previousProject = Number(/int project = (\d+);/.exec(previousXml)?.[1] ?? 0);
     if (previousProject > project.version || (previousProject === project.version && previousXml !== xml)) {
         throw new Error('Increase the Tasker project revision before changing the importable XML.');
     }
 }
-writeFileSync(file(projectFile), xml);
+if (!releaseBuild) {
+    writeFileSync(file(projectFile), xml);
+    writeFileSync(file(publicKeyFile), publicPem);
+}
 writeFileSync(file(handlerFile), `${JSON.stringify(release, null, 2)}\n`);
-writeFileSync(file(publicKeyFile), publicPem);
