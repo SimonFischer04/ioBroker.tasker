@@ -94,7 +94,14 @@ def finish_onboarding():
         if "Pixel Launcher isn't responding" in labels:
             press(wait_node(**{'resource-id': 'android:id/aerr_close'}))
             launch()
-        elif app in {'com.android.settings', 'com.android.chrome'}:
+        elif app == 'com.android.settings':
+            if 'Placeholder - Please Disable' in labels and (row := find(nodes, text='Show notifications')) is not None:
+                toggle = find(nodes, **{'class': 'android.widget.Switch'})
+                if toggle is None or toggle.get('checked') == 'true':
+                    press(row)
+                    time.sleep(1)
+            key('BACK')
+        elif app == 'com.android.chrome':
             key('BACK')
         elif app in {'com.android.permissioncontroller', 'com.google.android.permissioncontroller'}:
             button = next((node for node in nodes if node.get('text') in {'While using the app', 'Allow'}), None)
