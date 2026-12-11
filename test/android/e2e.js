@@ -120,19 +120,15 @@ tests.integration(root, {
                     );
                 }
 
-                adb('forward', '--remove', `tcp:${port}`);
-                try {
-                    await harness.states.setStateAsync(fullId('control.display'), { val: false, ack: false });
-                    await until(
-                        async () =>
-                            /Display off.*Could not connect/.test((await state('info.lastCommandError'))?.val ?? ''),
-                        'the adapter did not report the failed display command',
-                    );
-                    assert.equal((await state('control.display'))?.ack, false);
-                    assert(harness.hasLog(/Display off.*failed on "Android emulator".*Could not connect/, 'warn'));
-                } finally {
-                    adb('forward', `tcp:${port}`, 'tcp:1821');
-                }
+                adb('shell', 'am', 'force-stop', 'net.dinglisch.android.taskerm');
+                await harness.states.setStateAsync(fullId('control.display'), { val: false, ack: false });
+                await until(
+                    async () =>
+                        /Display off.*Could not connect/.test((await state('info.lastCommandError'))?.val ?? '') &&
+                        harness.hasLog(/Display off.*failed on "Android emulator".*Could not connect/, 'warn'),
+                    'the adapter did not report and log the failed display command',
+                );
+                assert.equal((await state('control.display'))?.ack, false);
             });
         });
     },
