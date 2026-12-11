@@ -210,8 +210,21 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => /could not connect/i.test((await value(tablet, 'info.lastError')) ?? ''),
                     'failed display command did not report a connection error',
                 );
+                await until(
+                    () =>
+                        harness.hasLog(
+                            '"Display on (ioBroker: Display an)" failed on "Tablet": Could not connect',
+                            'warn',
+                        ),
+                    'failed display command did not log its device, command and error',
+                );
                 assert.equal((await state(tablet, 'control.display')).ack, false);
                 assert.equal(await value(tablet, 'status.display'), false);
+                await harness.states.setStateAsync(fullId(tablet, spotify), { val: true, ack: false });
+                await until(
+                    () => harness.hasLog('"ioBroker: Spotify" failed on "Tablet": Could not connect', 'warn'),
+                    'failed task command did not log its device, command and error',
+                );
                 await until(
                     async () => (await value(tablet, 'info.online')) === false,
                     'disconnection was not reported',

@@ -631,9 +631,17 @@ export class Tasker extends utils.Adapter {
                 if (!settings.enabled || !task) {
                     return;
                 }
-                await this.readHello(device);
                 const client = this.client(device);
-                await client.run(task);
+                try {
+                    await this.readHello(device);
+                    await client.run(task);
+                } catch (error) {
+                    const command = isDisplay ? `Display ${state.val ? 'on' : 'off'} (${task})` : task;
+                    this.log.warn(
+                        `Tasker command ${JSON.stringify(command)} failed on ${JSON.stringify(settings.name)}: ${errorMessage(error)}`,
+                    );
+                    throw error;
+                }
                 const current = await this.getForeignStateAsync(id);
                 if (
                     current &&
