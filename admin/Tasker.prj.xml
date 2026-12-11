@@ -105,7 +105,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = 3;
+int project = 1;
 byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
@@ -288,7 +288,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = 3;
+int project = 1;
 byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
@@ -461,7 +461,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = 3;
+int project = 1;
 byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));

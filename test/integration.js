@@ -36,7 +36,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
                     projectVersion: device.projectVersion,
                     protocolVersion: 1,
                     handlerVersion: device.handlerVersion,
-                    taskerApp: device.projectVersion >= 2 ? { edition, version: '6.6.18' } : undefined,
+                    taskerApp: { edition, version: '6.6.18' },
                 });
                 break;
             case 'update':
@@ -128,8 +128,8 @@ tests.integration(path.join(__dirname, '..'), {
                     send('dm:deviceAction', { deviceId: device.deviceId, actionId });
                 const fullId = (device, relative) =>
                     `tasker.0.devices.${device.deviceId}${relative ? '.' + relative : ''}`;
-                const value = async (device, relative) =>
-                    (await harness.states.getStateAsync(fullId(device, relative)))?.val;
+                const state = (device, relative) => harness.states.getStateAsync(fullId(device, relative));
+                const value = async (device, relative) => (await state(device, relative))?.val;
 
                 const help = await send('help');
                 assert.deepEqual(help.commands, [{ command: 'help', write: false }]);
@@ -139,11 +139,11 @@ tests.integration(path.join(__dirname, '..'), {
 
                 const direct = await phone(deviceIds[0], 'direct', taskerProjectVersion);
                 phones.push(direct);
-                const older = await phone(deviceIds[1], 'play', 1, 2);
-                phones.push(older);
+                const tablet = await phone(deviceIds[1], 'play', taskerProjectVersion, release.version - 1);
+                phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
-                    [older, 'Tablet'],
+                    [tablet, 'Tablet'],
                 ]) {
                     const dialog = await send('dm:instanceAction', { actionId: 'newDevice' });
                     assert.equal(dialog.type, 'form');
@@ -161,7 +161,7 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(devices.total, 2);
                 assert.equal(devices.add.length, 2);
                 assert.deepEqual(await send('help'), help);
-                assert.equal(direct.calls.length + older.calls.length, 0);
+                assert.equal(direct.calls.length + tablet.calls.length, 0);
 
                 await until(
                     async () => (await value(direct, 'info.handlerVersion')) === String(release.version),
@@ -174,16 +174,13 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(await value(direct, 'info.taskerVersion'), '6.6.18');
                 assert.equal(await value(direct, 'info.taskerDownloadUrl'), `${downloadArchive}Tasker.6.7.8.apk`);
                 await until(
-                    async () => (await value(older, 'info.projectReimportRequired')) === true,
-                    'missing project reimport notice',
+                    async () => (await value(tablet, 'info.handlerVersion')) === String(release.version),
+                    'existing handler did not update',
                 );
-                assert.equal(await value(older, 'info.projectVersion'), '1');
-                assert.equal(await value(older, 'info.projectLatestVersion'), String(taskerProjectVersion));
-                assert.equal(older.updates, 0);
-                const notice = await deviceAction(older, 'showTaskerProject');
-                assert.equal(notice.type, 'form');
-                assert.equal(notice.form.schema.items.download.href, '/adapter/tasker/Tasker.prj.xml');
-                await progress(notice);
+                assert.equal(await value(tablet, 'info.projectVersion'), String(taskerProjectVersion));
+                assert.equal(await value(tablet, 'info.projectReimportRequired'), false);
+                assert.equal(await value(tablet, 'info.taskerUpdateAvailable'), null);
+                assert.equal(tablet.updates, 1);
 
                 for (const device of phones) {
                     const dialog = await deviceAction(device, 'tasks');
@@ -203,24 +200,29 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => (await value(direct, 'status.display')) === true,
                     'display status did not change',
                 );
+                assert.equal((await state(direct, 'control.display')).ack, true);
                 assert.deepEqual(direct.calls, [tasks[2], tasks[2], tasks[0]]);
-                assert.deepEqual(older.calls, []);
+                assert.deepEqual(tablet.calls, []);
 
-                older.offline = true;
+                tablet.offline = true;
+                await harness.states.setStateAsync(fullId(tablet, 'control.display'), { val: true, ack: false });
                 await until(
-                    async () => (await value(older, 'info.online')) === false,
+                    async () => /could not connect/i.test((await value(tablet, 'info.lastError')) ?? ''),
+                    'failed display command did not report a connection error',
+                );
+                assert.equal((await state(tablet, 'control.display')).ack, false);
+                assert.equal(await value(tablet, 'status.display'), false);
+                await until(
+                    async () => (await value(tablet, 'info.online')) === false,
                     'disconnection was not reported',
                 );
                 assert.equal((await harness.states.getStateAsync('tasker.0.info.connection')).val, true);
-                older.projectVersion = taskerProjectVersion;
-                older.offline = false;
+                tablet.offline = false;
                 await until(
-                    async () => (await value(older, 'info.handlerVersion')) === String(release.version),
-                    'new handler did not install after reconnect',
+                    async () => (await value(tablet, 'info.online')) === true,
+                    'reconnection was not reported',
                 );
-                assert.equal(await value(older, 'info.projectReimportRequired'), false);
-                assert.equal(await value(older, 'info.taskerUpdateAvailable'), null);
-                assert.equal(older.updates, 1);
+                assert.deepEqual(tablet.calls, []);
 
                 const unassign = await deviceAction(direct, 'tasks');
                 const unassigned = await progress(unassign, {

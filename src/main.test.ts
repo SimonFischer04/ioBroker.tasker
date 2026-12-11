@@ -87,17 +87,20 @@ describe('Tasker releases', () => {
         }
     });
 
-    it('requires an import for a handler signed for the rebuilt project', () => {
+    it('requires a new import when a future handler needs a newer project', () => {
         const release = loadRelease(directory);
+        const nextProject = taskerProjectVersion + 1;
+        const nextRelease = { ...release, version: release.version + 1, minProjectVersion: nextProject };
         const previous: Hello = {
             deviceId: '5861dc5a-30d6-4df1-b90d-524102feb258',
             protocolVersion: 1,
-            projectVersion: taskerProjectVersion - 1,
-            handlerVersion: release.version - 1,
+            projectVersion: taskerProjectVersion,
+            handlerVersion: release.version,
         };
-        assert.equal(projectNotice(previous, release), 'handler');
-        assert(needsProjectReimport(projectNotice(previous, release)));
-        assert.equal(projectNotice({ ...previous, projectVersion: taskerProjectVersion }, release), '');
+        assert.equal(projectNotice(previous, release), '');
+        assert.equal(projectNotice(previous, nextRelease), 'handler');
+        assert(needsProjectReimport(projectNotice(previous, nextRelease)));
+        assert.equal(projectNotice({ ...previous, projectVersion: nextProject }, nextRelease), '');
         assert.equal(projectNotice({ ...previous, protocolVersion: 2 }, release), 'adapter');
     });
 
