@@ -137,7 +137,11 @@ def import_project(file, project):
     folder = '/sdcard/Tasker/projects'
     shell('mkdir', '-p', folder)
     adb('push', str(file), f'{folder}/{file.name}')
-    press(wait_node(**{'content-desc': 'Default Project'}), long=True)
+    wait_node(text='TASKS')
+    anchor = find(screen(), **{'content-desc': 'Default Project'})
+    if anchor is None:
+        anchor = wait_node(**{'resource-id': f'{PACKAGE}:id/tab_icon'})
+    press(anchor, long=True)
     tap(text='Import Project')
     tap(text=file.name.removesuffix('.prj.xml'))
     deadline = time.monotonic() + 40
@@ -178,8 +182,13 @@ def prepare(apk, token_path):
     if allow_external.get('checked') != 'true':
         press(allow_external)
         time.sleep(1)
-        dismiss_dialog(screen())
-    key('BACK')
+        nodes = screen()
+        confirmation = find(nodes, text='Yes')
+        if confirmation is not None:
+            press(confirmation)
+        elif not dismiss_dialog(nodes) and find(nodes, **{'content-desc': 'Navigate up'}) is None:
+            key('BACK')
+    tap(**{'content-desc': 'Navigate up'})
 
     print('Importing Tasker projects', flush=True)
     import_project(ROOT / 'admin' / 'Tasker.prj.xml', 'ioBroker')
