@@ -35,7 +35,8 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 const diagnostics = {
     online: { name: 'Online', type: 'boolean', role: 'indicator.connected' },
     lastSeen: { name: 'Last successful connection', type: 'number', role: 'value.time' },
-    lastError: { name: 'Last error', type: 'string', role: 'text' },
+    lastError: { name: 'Device or handler update error', type: 'string', role: 'text' },
+    lastCommandError: { name: 'Last failed command', type: 'string', role: 'text' },
     handlerVersion: { name: 'Installed handler version', type: 'string', role: 'text' },
     updateAvailable: { name: 'Handler update available', type: 'boolean', role: 'indicator' },
     projectVersion: { name: 'Installed Tasker project revision', type: 'string', role: 'text' },
@@ -479,7 +480,10 @@ export class Tasker extends utils.Adapter {
         await Promise.all([
             this.setStateAsync(`${path}.lastSeen`, Date.now(), true),
             this.write(`${path}.handlerVersion`, hello.handlerVersion ? String(hello.handlerVersion) : ''),
-            this.write(`${path}.updateAvailable`, Boolean(this.release && this.release.version > hello.handlerVersion)),
+            this.write(
+                `${path}.updateAvailable`,
+                Boolean(this.release && this.release.version > hello.highestHandlerVersion),
+            ),
         ]);
         device.app = hello.taskerApp;
         await this.writeAppStates(device);
@@ -570,7 +574,11 @@ export class Tasker extends utils.Adapter {
         const client = this.client(device);
         let updateError: Error | undefined;
         if (release && hello.handlerVersion < release.version) {
-            if (hello.projectVersion < release.minProjectVersion) {
+            if (release.version <= hello.highestHandlerVersion) {
+                updateError = new Error(
+                    `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${hello.highestHandlerVersion}.`,
+                );
+            } else if (hello.projectVersion < release.minProjectVersion) {
                 updateError = new Error('Import the current Tasker project before installing its handler.');
             } else if (reconnected || force || Date.now() >= device.nextHandlerCheck) {
                 device.nextHandlerCheck = Date.now() + 300_000;
@@ -601,9 +609,13 @@ export class Tasker extends utils.Adapter {
         }
     }
 
-    private async recordError(device: Device, error: unknown): Promise<void> {
+    private async recordError(
+        device: Device,
+        error: unknown,
+        diagnostic: 'lastError' | 'lastCommandError' = 'lastError',
+    ): Promise<void> {
         if (!this.abort.signal.aborted && !device.abort.signal.aborted) {
-            await this.write(`${devicePath(device.id)}.info.lastError`, errorMessage(error));
+            await this.write(`${devicePath(device.id)}.info.${diagnostic}`, errorMessage(error));
         }
     }
 
@@ -637,10 +649,11 @@ export class Tasker extends utils.Adapter {
                     await client.run(task);
                 } catch (error) {
                     const command = isDisplay ? `Display ${state.val ? 'on' : 'off'} (${task})` : task;
-                    this.log.warn(
-                        `Tasker command ${JSON.stringify(command)} failed on ${JSON.stringify(settings.name)}: ${errorMessage(error)}`,
-                    );
-                    throw error;
+                    const label = JSON.stringify(command);
+                    const reason = errorMessage(error);
+                    this.log.warn(`Tasker command ${label} failed on ${JSON.stringify(settings.name)}: ${reason}`);
+                    await this.recordError(device, `${label}: ${reason}`, 'lastCommandError');
+                    return;
                 }
                 const current = await this.getForeignStateAsync(id);
                 if (

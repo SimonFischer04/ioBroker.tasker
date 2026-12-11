@@ -13,7 +13,17 @@ const deviceIds = ['5861dc5a-30d6-4df1-b90d-524102feb258', 'f1ba4068-f52d-40df-b
 const downloadArchive = 'https://tasker.joaoapps.com/releases/direct/';
 
 async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
-    const device = { deviceId, projectVersion, handlerVersion, updates: 0, display: false, calls: [], offline: false };
+    const device = {
+        deviceId,
+        projectVersion,
+        handlerVersion,
+        highestHandlerVersion: handlerVersion,
+        updates: 0,
+        updateAttempts: 0,
+        display: false,
+        calls: [],
+        offline: false,
+    };
     device.server = createServer(async (request, response) => {
         if (device.offline) {
             request.socket.destroy();
@@ -36,15 +46,23 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
                     projectVersion: device.projectVersion,
                     protocolVersion: 1,
                     handlerVersion: device.handlerVersion,
+                    highestHandlerVersion: device.highestHandlerVersion,
                     taskerApp: { edition, version: '6.6.18' },
                 });
                 break;
             case 'update':
+                device.updateAttempts++;
                 assert.equal(manifest, release.manifest);
                 assert.equal(signature, release.signature);
                 assert.equal(script, release.script);
                 assert(device.projectVersion >= release.minProjectVersion);
+                if (release.version <= device.highestHandlerVersion) {
+                    response.statusCode = 409;
+                    Object.assign(result, { ok: false, error: 'Increase the handler version before installing again.' });
+                    break;
+                }
                 device.handlerVersion = release.version;
+                device.highestHandlerVersion = release.version;
                 device.updates++;
                 break;
             case 'status':
@@ -55,6 +73,11 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
                 break;
             case 'run':
                 assert(tasks.includes(task));
+                if (task === device.rejectedTask) {
+                    response.statusCode = 500;
+                    Object.assign(result, { ok: false, error: 'Tasker could not perform the requested task.' });
+                    break;
+                }
                 device.calls.push(task);
                 if (task === tasks[0] || task === tasks[1]) {
                     device.display = task === tasks[0];
@@ -139,7 +162,8 @@ tests.integration(path.join(__dirname, '..'), {
 
                 const direct = await phone(deviceIds[0], 'direct', taskerProjectVersion);
                 phones.push(direct);
-                const tablet = await phone(deviceIds[1], 'play', taskerProjectVersion, release.version - 1);
+                const tablet = await phone(deviceIds[1], 'play', taskerProjectVersion, release.version - 2);
+                tablet.highestHandlerVersion = release.version - 1;
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -204,10 +228,26 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.deepEqual(direct.calls, [tasks[2], tasks[2], tasks[0]]);
                 assert.deepEqual(tablet.calls, []);
 
+                direct.rejectedTask = tasks[2];
+                await harness.states.setStateAsync(fullId(direct, spotify), { val: true, ack: false });
+                await until(
+                    async () => /Spotify.*HTTP 500/.test((await value(direct, 'info.lastCommandError')) ?? ''),
+                    'Tasker rejection did not report a command error',
+                );
+                const failedTask = await value(direct, 'info.lastCommandError');
+                const lastContact = await value(direct, 'info.lastSeen');
+                await until(
+                    async () => (await value(direct, 'info.lastSeen')) > lastContact,
+                    'device did not report another successful poll',
+                );
+                assert.equal(await value(direct, 'info.lastError'), '');
+                assert.equal(await value(direct, 'info.lastCommandError'), failedTask);
+                assert.equal((await state(direct, spotify)).ack, false);
+
                 tablet.offline = true;
                 await harness.states.setStateAsync(fullId(tablet, 'control.display'), { val: true, ack: false });
                 await until(
-                    async () => /could not connect/i.test((await value(tablet, 'info.lastError')) ?? ''),
+                    async () => /Display on.*Could not connect/.test((await value(tablet, 'info.lastCommandError')) ?? ''),
                     'failed display command did not report a connection error',
                 );
                 await until(
@@ -230,11 +270,16 @@ tests.integration(path.join(__dirname, '..'), {
                     'disconnection was not reported',
                 );
                 assert.equal((await harness.states.getStateAsync('tasker.0.info.connection')).val, true);
+                tablet.handlerVersion = release.version - 2;
                 tablet.offline = false;
                 await until(
-                    async () => (await value(tablet, 'info.online')) === true,
-                    'reconnection was not reported',
+                    async () => /rolled back a handler/.test((await value(tablet, 'info.lastError')) ?? ''),
+                    'rollback was not reported after reconnection',
                 );
+                assert.equal(await value(tablet, 'info.online'), true);
+                assert.equal(await value(tablet, 'info.handlerVersion'), String(tablet.handlerVersion));
+                assert.equal(await value(tablet, 'info.updateAvailable'), false);
+                assert.equal(tablet.updateAttempts, 1);
                 assert.deepEqual(tablet.calls, []);
 
                 const unassign = await deviceAction(direct, 'tasks');

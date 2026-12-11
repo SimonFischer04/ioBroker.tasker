@@ -24,6 +24,8 @@ export interface Hello {
     protocolVersion: number;
     projectVersion: number;
     handlerVersion: number;
+    /** Highest installed revision, including a revision that has since been rolled back. */
+    highestHandlerVersion: number;
     taskerApp?: TaskerApp;
 }
 
@@ -160,6 +162,7 @@ export class TaskerClient {
             protocolVersion: protocol,
             projectVersion,
             handlerVersion,
+            highestHandlerVersion = handlerVersion,
             taskerApp,
         } = await this.request('hello');
         if (
@@ -167,7 +170,9 @@ export class TaskerClient {
             !deviceIdPattern.test(deviceId) ||
             !isVersion(protocol) ||
             !isVersion(projectVersion) ||
-            !isVersion(handlerVersion)
+            !isVersion(handlerVersion) ||
+            !isVersion(highestHandlerVersion) ||
+            highestHandlerVersion < handlerVersion
         ) {
             throw new Error('The endpoint did not return a valid Tasker device identity.');
         }
@@ -181,7 +186,14 @@ export class TaskerClient {
                       edition: edition === 'direct' || edition === 'play' ? edition : ('unknown' as const),
                   }
                 : undefined;
-        return { deviceId, protocolVersion: protocol, projectVersion, handlerVersion, taskerApp: app };
+        return {
+            deviceId,
+            protocolVersion: protocol,
+            projectVersion,
+            handlerVersion,
+            highestHandlerVersion,
+            taskerApp: app,
+        };
     }
 
     async install({ manifest, signature, script }: Release): Promise<void> {

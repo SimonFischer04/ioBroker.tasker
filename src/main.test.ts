@@ -11,14 +11,15 @@ import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
 const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
 const handler = readFileSync(join(directory, 'handler.js'), 'utf8');
+const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
 const token = 'ab'.repeat(32);
 
 describe('Phone requests', () => {
     it('passes an authenticated operation to the loader', () => {
         const input = JSON.stringify({ op: 'hello' });
         const context = {
-            local: (name: string) => (name === 'http_request_body' ? input : ''),
             global: () => token,
+            http_request_body: input,
             http_request_headers: [`Authorization: Bearer ${token}`],
         };
         runInNewContext(authorize, context);
@@ -27,10 +28,14 @@ describe('Phone requests', () => {
     });
 
     it('rejects invalid credentials and duplicate authorization', () => {
-        for (const headers of [['Authorization: Bearer wrong'], Array(2).fill(`Authorization: Bearer ${token}`)]) {
+        for (const headers of [
+            undefined,
+            ['Authorization: Bearer wrong'],
+            Array(2).fill(`Authorization: Bearer ${token}`),
+        ]) {
             const context = {
-                local: () => JSON.stringify({ op: 'update' }),
                 global: () => token,
+                http_request_body: JSON.stringify({ op: 'update' }),
                 http_request_headers: headers,
             };
             runInNewContext(authorize, context);
@@ -47,7 +52,8 @@ describe('Phone requests', () => {
             [{ op: 'run', task: 'ioBroker: Missing' }, '404', ''],
         ] as const) {
             const context = {
-                local: (name: string) => (name === 'bridge_request' ? JSON.stringify(request) : ''),
+                handler_mode: 'execute',
+                bridge_request: JSON.stringify(request),
                 global: () => 'on',
                 bridge_tasks: ['ioBroker: Night mode', 'Private task'],
             };
@@ -62,16 +68,26 @@ describe('Phone requests', () => {
     });
 
     it('does not execute a task during the self-test', () => {
-        const context = { local: () => 'selfTest', global: () => 'on' };
+        const context = { handler_mode: 'selfTest', global: () => 'on' };
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
         assert.equal(Reflect.get(context, 'handler_task'), '');
+    });
+
+    it('uses the Tasker error variable in the reply after running a task', () => {
+        for (const err of [undefined, '%err', '1']) {
+            const context = { bridge_status: '200', bridge_body: '{"ok":true}', err };
+            runInNewContext(reply, context);
+            assert.equal(context.bridge_status, err === '1' ? '500' : '200');
+            assert.equal(JSON.parse(context.bridge_body).ok, err !== '1');
+        }
     });
 });
 
 describe('Tasker releases', () => {
     it('loads the signed package and rejects any modified signature or script', () => {
         const release = loadRelease(directory);
+        assert.equal(Buffer.from(release.script, 'base64').toString('utf8'), handler);
         const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tasker-signature-'));
         try {
             copyFileSync(join(directory, 'release-public.pem'), join(temporaryDirectory, 'release-public.pem'));
@@ -96,6 +112,7 @@ describe('Tasker releases', () => {
             protocolVersion: 1,
             projectVersion: taskerProjectVersion,
             handlerVersion: release.version,
+            highestHandlerVersion: release.version,
         };
         assert.equal(projectNotice(previous, release), '');
         assert.equal(projectNotice(previous, nextRelease), 'handler');

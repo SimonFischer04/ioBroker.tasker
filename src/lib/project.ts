@@ -12,7 +12,7 @@ export function projectNotice(hello: Hello, release?: Release): ProjectNotice {
     if (hello.protocolVersion < protocolVersion) {
         return 'protocol';
     }
-    if (release && hello.handlerVersion < release.version && hello.projectVersion < release.minProjectVersion) {
+    if (release && hello.highestHandlerVersion < release.version && hello.projectVersion < release.minProjectVersion) {
         return 'handler';
     }
     if (hello.projectVersion < project.appUpdatesSince) {

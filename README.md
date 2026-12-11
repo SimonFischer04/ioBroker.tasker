@@ -25,12 +25,13 @@ Device IDs remain stable when their name or network address changes. Each device
 | `tasks.<actionId>` | Write `true` with `ack: false` for each task press. |
 | `control.display` | Write `true` or `false` with `ack: false` to request display on or off. Available when both display tasks are assigned. |
 | `status.display` | Screen state observed by Tasker, polled and read again after a display command. |
-| `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and latest error. |
-| `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and availability of a newer handler. |
+| `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and current device or handler update error. |
+| `info.lastCommandError` | Most recent failed command and its error. Successful status polls leave it available for diagnosis. |
+| `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and whether the bundled revision exceeds the highest revision Tasker has installed. |
 | `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
 | `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |
 
-Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. The adapter acknowledges the write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged and `info.lastError` reports the error. The adapter does not retry the command. Use `status.display` to check the screen state reported by Tasker. If a command times out, check the device before retrying because the task may already have run.
+Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. The adapter acknowledges the write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged. The adapter logs a warning and stores the error in `info.lastCommandError`. Each command is attempted once. Use `status.display` to check the screen state reported by Tasker. If a command times out, check the device before retrying because the task may already have run.
 
 ## MCP help
 
@@ -42,7 +43,7 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 
 ## Updates
 
-- **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. It can restore the previous handler after an execution failure.
+- **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. After a rollback, the adapter waits for a signed revision newer than the highest revision Tasker has installed.
 - **Project.** The Device Manager compares the installed and bundled project revisions. It shows the reason for a manual reimport and links to the XML. Import it in Tasker and confirm replacing the **ioBroker** project. Run **ioBroker Setup** to restore the saved token if needed.
 - **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
 
