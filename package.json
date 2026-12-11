@@ -1,7 +1,7 @@
 {
   "name": "iobroker.tasker",
   "version": "0.0.1",
-  "description": "tasker",
+  "description": "Control multiple Android devices with Tasker over local HTTP",
   "author": {
     "name": "SimonFischer04",
     "email": "simi.fischa@gmail.com"
@@ -10,6 +10,7 @@
   "homepage": "https://github.com/SimonFischer04/ioBroker.tasker",
   "license": "MIT",
   "keywords": [
+    "ioBroker",
     "tasker"
   ],
   "repository": {
@@ -48,7 +49,11 @@
     "build/",
     "www/",
     "io-package.json",
-    "LICENSE"
+    "LICENSE",
+    "admin/Tasker.prj.xml",
+    "tasker/project.json",
+    "tasker/handler-release.json",
+    "tasker/release-public.pem"
   ],
   "scripts": {
     "prebuild": "rimraf build",
@@ -66,7 +71,8 @@
     "lint": "eslint -c eslint.config.mjs .",
     "translate": "translate-adapter",
     "release": "release-script",
-    "dev-server": "dev-server"
+    "dev-server": "dev-server",
+    "build:phone": "node scripts/build-phone.mjs"
   },
   "nyc": {
     "include": [

@@ -1,136 +1,79 @@
-![Logo](admin/tasker.png)
 # ioBroker.tasker
 
-[![NPM version](https://img.shields.io/npm/v/iobroker.tasker.svg)](https://www.npmjs.com/package/iobroker.tasker)
-[![Downloads](https://img.shields.io/npm/dm/iobroker.tasker.svg)](https://www.npmjs.com/package/iobroker.tasker)
-![Number of Installations](https://iobroker.live/badges/tasker-installed.svg)
-![Current version in stable repository](https://iobroker.live/badges/tasker-stable.svg)
+Control Android devices with Tasker over the local network. One ioBroker instance can manage multiple phones and tablets in the Device Manager.
 
-[![NPM](https://nodei.co/npm/iobroker.tasker.png?downloads=true)](https://nodei.co/npm/iobroker.tasker/)
+## Requirements
 
-**Tests:** ![Test and Release](https://github.com/SimonFischer04/ioBroker.tasker/workflows/Test%20and%20Release/badge.svg)
+- Node.js 22 or newer, js-controller 6.0.11 or newer, and ioBroker Admin 7.8.20 or newer.
+- Tasker 6.6.18 or newer on each device. The project uses the HTTP Request event and the Java Code action.
+- A trusted LAN or VPN between the ioBroker host and the Android device. The project uses local HTTP with a per-device bearer token and defaults to TCP port 1821.
 
-## tasker adapter for ioBroker
+## Set up a device
 
-Describe your project here
+1. Download `Tasker.prj.xml` in the Tasker instance settings or use [the bundled file](admin/Tasker.prj.xml). In Tasker, long-press a project tab and import the file. Enable the **ioBroker HTTP** profile.
+2. Run **ioBroker Setup**. It copies the bearer token to the clipboard. The token can also be found in Tasker's `%IoBrokerToken` global.
+3. Choose **Add Tasker device** under the **Devices** tab or in the Device Manager. Enter the phone's address, port and token. The adapter installs the signed handler automatically.
+4. Name the Tasker tasks to expose with the prefix `ioBroker: `, including the space. A wrapper task with **Perform Task** can call an existing automation.
+5. On the device card, choose **Load tasks**. Select the tasks to expose as buttons and optionally choose two tasks to turn the screen on and off.
 
-## Developer manual
-This section is intended for the developer. It can be deleted later.
+## Data points
 
-### DISCLAIMER
+Device IDs remain stable when their name or network address changes. Each device has the following states under `tasker.0.devices.<deviceId>`.
 
-Please make sure that you consider copyrights and trademarks when you use names or logos of a company and add a disclaimer to your README.
-You can check other adapters for examples or ask in the developer community. Using a name or logo of a company without permission may cause legal problems for you.
+| ID | Use |
+| --- | --- |
+| `tasks.<actionId>` | Write `true` with `ack: false` for each task press. |
+| `control.display` | Write `true` or `false` with `ack: false` to request display on or off. Available when both display tasks are assigned. |
+| `status.display` | Screen state observed by Tasker, polled and read again after a display command. |
+| `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and latest error. |
+| `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and availability of a newer handler. |
+| `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
+| `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |
 
-### Getting started
+Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. An acknowledgment confirms the command response. Use `status.display` for the actual screen state.
 
-You are almost done, only a few steps left:
-1. Create a new repository on GitHub with the name `ioBroker.tasker`
+## MCP help
 
-1. Push all files to the GitHub repo. The creator has already set up the local repository for you:  
-    ```bash
-    git push origin main
-    ```
-1. Add a new secret under https://github.com/SimonFischer04/ioBroker.tasker/settings/secrets. It must be named `AUTO_MERGE_TOKEN` and contain a personal access token with push access to the repository, e.g. yours. You can create a new token under https://github.com/settings/tokens.
+The adapter advertises `common.supportedMessages.help` for clients using ioBroker's `adapter_help`. The read-only response lists the instance's states and provides operation instructions.
 
-1. Head over to [src/main.ts](src/main.ts) and start programming!
-
-### Best Practices
-We've collected some [best practices](https://github.com/ioBroker/ioBroker.repositories#development-and-coding-best-practices) regarding ioBroker development and coding in general. If you're new to ioBroker or Node.js, you should
-check them out. If you're already experienced, you should also take a look at them - you might learn something new :)
-
-### State Roles
-When creating state objects, it is important to use the correct role for the state. The role defines how the state should be interpreted by visualizations and other adapters. For a list of available roles and their meanings, please refer to the [state roles documentation](https://www.iobroker.net/#en/documentation/dev/stateroles.md).
-
-**Important:** Do not invent your own custom role names. If you need a role that is not part of the official list, please contact the ioBroker developer community for guidance and discussion about adding new roles.
-
-### Scripts in `package.json`
-Several npm scripts are predefined for your convenience. You can run them using `npm run <scriptname>`
-| Script name | Description |
-|-------------|-------------|
-| `build` | Compile the TypeScript sources. |
-| `watch` | Compile the TypeScript sources and watch for changes. |
-| `test:ts` | Executes the tests you defined in `*.test.ts` files. |
-| `test:package` | Ensures your `package.json` and `io-package.json` are valid. |
-| `test:integration` | Tests the adapter startup with an actual instance of ioBroker. |
-| `test` | Performs a minimal test run on package files and your tests. |
-| `check` | Performs a type-check on your code (without compiling anything). |
-| `coverage` | Generates code coverage using your test files. |
-| `lint` | Runs `ESLint` to check your code for formatting errors and potential bugs. |
-| `translate` | Translates texts in your adapter to all required languages, see [`@iobroker/adapter-dev`](https://github.com/ioBroker/adapter-dev#manage-translations) for more details. |
-| `release` | Creates a new release, see [`@alcalzone/release-script`](https://github.com/AlCalzone/release-script#usage) for more details. |
-
-### Configuring the compilation
-The adapter template uses [esbuild](https://esbuild.github.io/) to compile TypeScript and/or React code. You can configure many compilation settings 
-either in `tsconfig.json` or by changing options for the build tasks. These options are described in detail in the
-[`@iobroker/adapter-dev` documentation](https://github.com/ioBroker/adapter-dev#compile-adapter-files).
-
-### Writing tests
-When done right, testing code is invaluable, because it gives you the 
-confidence to change your code while knowing exactly if and when 
-something breaks. A good read on the topic of test-driven development 
-is https://hackernoon.com/introduction-to-test-driven-development-tdd-61a13bc92d92. 
-Although writing tests before the code might seem strange at first, but it has very 
-clear upsides.
-
-The template provides you with basic tests for the adapter startup and package files.
-It is recommended that you add your own tests into the mix.
-
-### Publishing the adapter
-Using GitHub Actions, you can enable automatic releases on npm whenever you push a new git tag that matches the form 
-`v<major>.<minor>.<patch>`. We **strongly recommend** that you do. The necessary steps are described in `.github/workflows/test-and-release.yml`.
-
-Since you installed the release script, you can create a new
-release simply by calling:
-```bash
-npm run release
-```
-Additional command line options for the release script are explained in the
-[release-script documentation](https://github.com/AlCalzone/release-script#command-line).
-
-To get your adapter released in ioBroker, please refer to the documentation 
-of [ioBroker.repositories](https://github.com/ioBroker/ioBroker.repositories#requirements-for-adapter-to-get-added-to-the-latest-repository).
-
-### Test the adapter manually with dev-server
-Since you set up `dev-server`, you can use it to run, test and debug your adapter.
-
-You may start `dev-server` by calling from your dev directory:
-```bash
-dev-server watch
+```javascript
+sendTo('tasker.0', 'help', {}, response => log(response.help));
 ```
 
-The ioBroker.admin interface will then be available at http://localhost:undefined/
+## Updates
 
-Please refer to the [`dev-server` documentation](https://github.com/ioBroker/dev-server#command-line) for more details.
+- **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. It can restore the previous handler after an execution failure.
+- **Project.** The Device Manager compares the installed and bundled project revisions. It shows the reason for a manual reimport and links to the XML. Import it in Tasker and confirm replacing the **ioBroker** project. Run **ioBroker Setup** to restore the saved token if needed.
+- **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
+
+## Development
+
+```sh
+npm run check
+npm run lint
+npm test
+npm run build
+npm run test:integration
+```
+
+For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem 2` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
+
+Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 
 ## Changelog
-<!--
-    Placeholder for the next version (at the beginning of the line):
-    ### **WORK IN PROGRESS**
--->
 
 ### **WORK IN PROGRESS**
-* (SimonFischer04) initial release
+
+- (SimonFischer04) Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.
+
+### 0.0.1
+
+- (SimonFischer04) Initialize the adapter repository.
+
+[Older changelog entries](CHANGELOG_OLD.md)
 
 ## License
-MIT License
 
 Copyright (c) 2026 SimonFischer04 <simi.fischa@gmail.com>
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+MIT. See [LICENSE](LICENSE).
