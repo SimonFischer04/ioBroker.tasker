@@ -1,6 +1,6 @@
 {
   "name": "iobroker.tasker",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Control multiple Android devices with Tasker over local HTTP",
   "author": {
     "name": "SimonFischer04",
