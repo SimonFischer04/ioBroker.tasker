@@ -1,8 +1,20 @@
+![Logo](admin/tasker.png)
 # ioBroker.tasker
 
-<img src="admin/tasker.png" width="96" alt="ioBroker.tasker icon" />
+[![NPM version](https://img.shields.io/npm/v/iobroker.tasker.svg)](https://www.npmjs.com/package/iobroker.tasker)
+[![Downloads](https://img.shields.io/npm/dm/iobroker.tasker.svg)](https://www.npmjs.com/package/iobroker.tasker)
+![Number of Installations](https://iobroker.live/badges/tasker-installed.svg)
+![Current version in stable repository](https://iobroker.live/badges/tasker-stable.svg)
+
+[![NPM](https://nodei.co/npm/iobroker.tasker.png?downloads=true)](https://nodei.co/npm/iobroker.tasker/)
+
+**Tests:** ![Test and Release](https://github.com/SimonFischer04/ioBroker.tasker/workflows/Test%20and%20Release/badge.svg)
+
+## tasker adapter for ioBroker
 
 Control Android devices with Tasker over the local network. One ioBroker instance can manage multiple phones and tablets in the Device Manager.
+
+[Tasker website](https://tasker.joaoapps.com/)
 
 ## Requirements
 
@@ -76,6 +88,10 @@ After the tag passes the regular tests, the deploy job signs `tasker/handler-rel
 Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 
 ## Changelog
+<!--
+    Placeholder for the next version (at the beginning of the line):
+    ### **WORK IN PROGRESS**
+-->
 
 ### **WORK IN PROGRESS**
 
@@ -89,6 +105,24 @@ Before a release, verify import, pairing, display and task control, a signed upg
 
 ## License
 
+MIT License
+
 Copyright (c) 2026 SimonFischer04 <simi.fischa@gmail.com>
 
-MIT. See [LICENSE](LICENSE).
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
