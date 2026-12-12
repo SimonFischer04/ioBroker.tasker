@@ -1,5 +1,6 @@
 {
     "version": 1,
+    "handlerVersion": 4,
     "appUpdatesSince": 1,
     "minProjectVersionForHandler": 1
 }

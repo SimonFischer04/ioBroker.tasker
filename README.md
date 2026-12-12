@@ -1,5 +1,7 @@
 # ioBroker.tasker
 
+<img src="admin/tasker.png" width="96" alt="ioBroker.tasker icon" />
+
 Control Android devices with Tasker over the local network. One ioBroker instance can manage multiple phones and tablets in the Device Manager.
 
 ## Requirements
@@ -57,7 +59,17 @@ npm run build
 npm run test:integration
 ```
 
-For changes to the Tasker project or handler, run `npm run build:phone -- /path/to/release-private.pem <handler-version>` with the same RSA private key. Store the key outside the repository. The command regenerates the importable XML and signed handler assets. Bump `version` in `tasker/project.json` for a project change and increase the handler version for each changed handler. If a new key is needed, use `--new-project-key` and bump the project revision. Devices need to reimport a project that pins the new key.
+Run `npm run build:phone -- /path/to/release-private.pem` to generate the phone assets locally. The command uses `handlerVersion` from `tasker/project.json` and requires the same RSA private key. Store the key outside the repository. For changes to the Tasker project, increase `version` and commit the regenerated XML. For changes to the handler or its minimum project version, increase `handlerVersion`. To rotate the signing key, increase both versions and run `npm run build:phone -- /path/to/new-key.pem <handlerVersion> --new-project-key`. Devices need to reimport a project that pins the new key.
+
+### Release signing
+
+Add the private PEM that matches `tasker/release-public.pem` as the repository Actions secret `TASKER_RELEASE_PRIVATE_KEY`. Use **Settings → Secrets and variables → Actions** or the GitHub CLI.
+
+```sh
+gh secret set TASKER_RELEASE_PRIVATE_KEY --repo SimonFischer04/ioBroker.tasker < /path/to/release-private.pem
+```
+
+On a release tag, the deploy job signs `tasker/handler-release.json` from the tagged source and includes the generated file in the npm package. The job checks the pinned public key, the committed project XML and handler revisions from earlier tags. An unchanged handler can keep its revision. A handler with different content or compatibility metadata needs a higher revision. The signing secret is scoped to the signing step.
 
 Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 
