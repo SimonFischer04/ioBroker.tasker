@@ -92,6 +92,10 @@ Before a release, verify import, pairing, display and task control, a signed upg
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+
+- (SimonFischer04) Use an HTTPS repository URL so CI can publish to npm with trusted publishing.
+
 ### 0.0.2 (2026-12-12)
 
 - (SimonFischer04) Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.
