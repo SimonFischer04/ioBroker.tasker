@@ -166,11 +166,11 @@ def prepare(apk, token_path):
     adb('logcat', '-G', '8M')
     adb('logcat', '-c')
     adb('install', '-g', str(apk))
+    # The display-off fixture uses Tasker's System Lock action.
+    shell('dpm', 'set-active-admin', '--user', '0', f'{PACKAGE}/.MyDeviceAdminReceiver')
     for operation in ('MANAGE_EXTERNAL_STORAGE', 'SYSTEM_ALERT_WINDOW', 'WRITE_SETTINGS'):
         shell('appops', 'set', PACKAGE, operation, 'allow')
     shell('dumpsys', 'deviceidle', 'whitelist', f'+{PACKAGE}')
-    shell('settings', 'put', 'secure', 'enabled_accessibility_services', f'{PACKAGE}/.MyAccessibilityService')
-    shell('settings', 'put', 'secure', 'accessibility_enabled', '1')
     shell('settings', 'put', 'system', 'screen_off_timeout', '600000')
     shell('locksettings', 'set-disabled', 'true')
     shell('wm', 'size', '1080x2400')

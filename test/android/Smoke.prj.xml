@@ -12,7 +12,7 @@
   </Task>
   <Task sr="task9103">
     <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9103</id><nme>ioBroker: Smoke display off</nme><pri>10</pri>
-    <Action sr="act0" ve="7"><code>248</code><Int sr="arg0" val="0"/><Int sr="arg1" val="0"/></Action>
+    <Action sr="act0" ve="7"><code>16</code></Action>
   </Task>
   <Task sr="task9104">
     <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9104</id><nme>Smoke private task</nme><pri>10</pri>
