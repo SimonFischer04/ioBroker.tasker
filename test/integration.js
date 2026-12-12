@@ -279,7 +279,10 @@ tests.integration(path.join(__dirname, '..'), {
                     'rollback was not reported after reconnection',
                 );
                 assert.equal(await value(tablet, 'info.online'), true);
-                assert.equal(await value(tablet, 'info.handlerVersion'), String(tablet.handlerVersion));
+                assert.equal(
+                    await value(tablet, 'info.handlerVersion'),
+                    tablet.handlerVersion ? String(tablet.handlerVersion) : '',
+                );
                 assert.equal(await value(tablet, 'info.updateAvailable'), false);
                 assert.equal(tablet.updateAttempts, 1);
                 assert.deepEqual(tablet.calls, []);
