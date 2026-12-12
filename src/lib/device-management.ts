@@ -9,7 +9,7 @@ import type {
 import type { Tasker } from './adapter';
 import { directReleaseIndex } from './app-updates';
 import { taskerProjectDownloadUrl, taskerProjectVersion } from './project';
-import { deviceUrl, taskId, taskPrefix, tokenPattern } from './protocol';
+import { deviceUrl, taskId, tokenPattern } from './protocol';
 import type { Endpoint } from './protocol';
 
 const tr = (en: string, de: string): { en: string; de: string } => ({ en, de });
@@ -139,7 +139,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     controls.push({
                         id: key,
                         type: 'button',
-                        label: task.slice(taskPrefix.length),
+                        label: task,
                         getStateHandler: () => this.controlState(state),
                         handler: async () => {
                             await this.adapter.setForeignStateAsync(state, true, false);
@@ -340,6 +340,23 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
         settings: { tasks: string[]; displayOn: string; displayOff: string },
     ): Promise<void> {
         const tasks = await this.adapter.listTasks(id);
+        if (!tasks.length) {
+            if (settings.tasks.length || settings.displayOn || settings.displayOff) {
+                if (
+                    await ctx.showConfirmation(
+                        tr(
+                            'Tasker reported no named tasks. Remove the saved task assignments?',
+                            'Tasker meldet keine benannten Tasks. Gespeicherte Zuordnungen entfernen?',
+                        ),
+                    )
+                ) {
+                    await this.adapter.configureTasks(id, [], '', '');
+                }
+            } else {
+                await ctx.showMessage(tr('Tasker reported no named tasks.', 'Tasker meldet keine benannten Tasks.'));
+            }
+            return;
+        }
         const options = [
             { label: tr('None', 'Keiner'), value: '' },
             ...tasks.map(task => ({ label: task, value: task })),
@@ -348,12 +365,10 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             note: {
                 type: 'staticText',
                 text: tr(
-                    'Only tasks with the ioBroker: prefix are listed.',
-                    'Zur Auswahl stehen Tasks mit dem Namenspräfix ioBroker: …',
+                    'Select the Tasker tasks to expose as ioBroker buttons.',
+                    'Wähle die Tasker-Tasks aus, die als ioBroker-Schaltflächen verfügbar sein sollen.',
                 ),
             },
-            displayOn: { type: 'select', options, label: tr('Task for display on', 'Task für Display an') },
-            displayOff: { type: 'select', options, label: tr('Task for display off', 'Task für Display aus') },
         };
         const selection: Record<string, string | boolean> = {
             displayOn: tasks.includes(settings.displayOn) ? settings.displayOn : '',
@@ -364,6 +379,12 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             items[key] = { type: 'checkbox', label: name, newLine: true };
             selection[key] = settings.tasks.includes(name);
         }
+        items.displayNote = {
+            type: 'staticText',
+            text: tr('Optional display switch', 'Optionaler Display-Schalter'),
+        };
+        items.displayOn = { type: 'select', options, label: tr('Task for display on', 'Task für Display an') };
+        items.displayOff = { type: 'select', options, label: tr('Task for display off', 'Task für Display aus') };
         const data = await ctx.showForm(
             { type: 'panel', items },
             { data: selection, title: tr('Configure tasks', 'Tasks konfigurieren') },

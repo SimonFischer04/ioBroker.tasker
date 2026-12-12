@@ -27,8 +27,11 @@ Control Android devices with Tasker over the local network. One ioBroker instanc
 1. Download `Tasker.prj.xml` in the Tasker instance settings or use [the bundled file](admin/Tasker.prj.xml). In Tasker, long-press a project tab and import the file. Enable the **ioBroker HTTP** profile.
 2. Run **ioBroker Setup**. It copies the bearer token to the clipboard. The token can also be found in Tasker's `%IoBrokerToken` global.
 3. Choose **Add Tasker device** under the **Devices** tab or in the Device Manager. Enter the phone's address, port and token. The adapter installs the signed handler automatically.
-4. Name the Tasker tasks to expose with the prefix `ioBroker: `, including the space. A wrapper task with **Perform Task** can call an existing automation.
-5. On the device card, choose **Load tasks**. Select the tasks to expose as buttons and optionally choose two tasks to turn the screen on and off.
+4. On the device card, choose **Load tasks**. Select existing named Tasker tasks to expose as buttons. To create a display switch, optionally select two existing tasks that turn the screen on and off.
+
+The bearer token authorizes commands at the Tasker endpoint. The Device Manager selection controls which task buttons ioBroker exposes.
+
+Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. Open the **Project** indicator on the device card to download the project, import it in Tasker, and replace the **ioBroker** project. Enable the **ioBroker HTTP** profile and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
 
 ## Data points
 
@@ -92,6 +95,11 @@ Before a release, verify import, pairing, display and task control, a signed upg
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
+
+### **WORK IN PROGRESS**
+
+- (SimonFischer04) Select existing Tasker tasks by name in Device Manager and report transport errors consistently on the device card.
+
 ### 0.0.2 (2026-12-12)
 
 - (SimonFischer04) Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.

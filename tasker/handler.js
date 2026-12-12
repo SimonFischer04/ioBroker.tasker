@@ -4,10 +4,11 @@ var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
 var handler_task = '';
+var bridgeTaskNames = ['ioBroker Dispatch', 'ioBroker Setup'];
 
 function listTasks() {
     var tasks = typeof bridge_tasks !== 'undefined' && Array.isArray(bridge_tasks) ? bridge_tasks : [];
-    return tasks.map(String).filter(name => name.startsWith('ioBroker: ') && name.length > 10);
+    return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
 }
 
 function handle(request) {
@@ -22,7 +23,7 @@ function handle(request) {
             return [200, { ok: true, tasks: listTasks() }];
         case 'run':
             if (typeof request.task !== 'string' || !listTasks().includes(request.task)) {
-                return [404, { ok: false, error: 'Task is missing or not approved.' }];
+                return [404, { ok: false, error: 'Task is missing or reserved for the ioBroker project.' }];
             }
             handler_task = request.task;
             return [200, { ok: true }];
@@ -33,7 +34,7 @@ function handle(request) {
 
 if (handler_mode === 'selfTest') {
     var statusTest = handle({ op: 'status' });
-    var rejectTest = handle({ op: 'run', task: 'Unapproved example' });
+    var rejectTest = handle({ op: 'run', task: bridgeTaskNames[0] });
     if ([200, 503].includes(statusTest[0]) && rejectTest[0] === 404) {
         handler_ready = '1';
     }

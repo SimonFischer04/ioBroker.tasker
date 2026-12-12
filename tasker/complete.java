@@ -50,8 +50,9 @@ void completeRequest() throws Exception {
     JSONObject body = new JSONObject(tasker.getVariable("handler_body"));
     respond(status, body);
     String task = tasker.getVariable("handler_task");
+    // The verified handler checks Tasker's task list and excludes the bridge's own tasks.
     if ("run".equals(request.getString("op")) && status == 200 && body.optBoolean("ok")
-            && task != null && task.equals(request.optString("task")) && task.startsWith("ioBroker: ")) {
+            && task != null && !task.isEmpty() && task.equals(request.optString("task"))) {
         tasker.setVariable("bridge_run", "1");
     }
 }
