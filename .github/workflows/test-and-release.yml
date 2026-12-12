@@ -65,8 +65,26 @@ jobs:
       contents: write
       id-token: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - name: Sign Tasker handler
+        env:
+          TASKER_RELEASE_PRIVATE_KEY: ${{ secrets.TASKER_RELEASE_PRIVATE_KEY }}
+        run: |
+          node scripts/build-phone.mjs --release
+          cp -- tasker/handler-release.json "$RUNNER_TEMP/tasker-handler-release.json"
       - uses: ioBroker/testing-action-deploy@v1
         with:
           node-version: '24.x'
           build: true
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          # The deploy action checks out the tag again before building.
+          build-command: |
+            cp -- "$RUNNER_TEMP/tasker-handler-release.json" tasker/handler-release.json
+            npm run build

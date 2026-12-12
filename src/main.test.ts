@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import project from '../tasker/project.json';
 import { hasNewerTaskerApp, parseDirectReleases } from './lib/app-updates';
 import { getAdapterHelp } from './lib/help';
 import { needsProjectReimport, projectNotice, taskerProjectVersion } from './lib/project';
@@ -87,6 +88,8 @@ describe('Phone requests', () => {
 describe('Tasker releases', () => {
     it('loads the signed package and rejects any modified signature or script', () => {
         const release = loadRelease(directory);
+        assert.equal(release.version, project.handlerVersion);
+        assert.equal(release.minProjectVersion, project.minProjectVersionForHandler);
         assert.equal(Buffer.from(release.script, 'base64').toString('utf8'), handler);
         const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tasker-signature-'));
         try {

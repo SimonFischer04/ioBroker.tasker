@@ -162,8 +162,8 @@ tests.integration(path.join(__dirname, '..'), {
 
                 const direct = await phone(deviceIds[0], 'direct', taskerProjectVersion);
                 phones.push(direct);
-                const tablet = await phone(deviceIds[1], 'play', taskerProjectVersion, release.version - 2);
-                tablet.highestHandlerVersion = release.version - 1;
+                const previousHandlerVersion = release.version - 1;
+                const tablet = await phone(deviceIds[1], 'play', taskerProjectVersion, previousHandlerVersion);
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -201,7 +201,7 @@ tests.integration(path.join(__dirname, '..'), {
                 );
                 await until(
                     async () => (await value(tablet, 'info.handlerVersion')) === String(release.version),
-                    'existing handler did not update',
+                    'tablet did not activate the bundled handler',
                 );
                 assert.equal(await value(tablet, 'info.projectVersion'), String(taskerProjectVersion));
                 assert.equal(await value(tablet, 'info.projectReimportRequired'), false);
@@ -272,14 +272,17 @@ tests.integration(path.join(__dirname, '..'), {
                     'disconnection was not reported',
                 );
                 assert.equal((await harness.states.getStateAsync('tasker.0.info.connection')).val, true);
-                tablet.handlerVersion = release.version - 2;
+                tablet.handlerVersion = previousHandlerVersion;
                 tablet.offline = false;
                 await until(
                     async () => /rolled back a handler/.test((await value(tablet, 'info.lastError')) ?? ''),
                     'rollback was not reported after reconnection',
                 );
                 assert.equal(await value(tablet, 'info.online'), true);
-                assert.equal(await value(tablet, 'info.handlerVersion'), String(tablet.handlerVersion));
+                assert.equal(
+                    await value(tablet, 'info.handlerVersion'),
+                    tablet.handlerVersion ? String(tablet.handlerVersion) : '',
+                );
                 assert.equal(await value(tablet, 'info.updateAvailable'), false);
                 assert.equal(tablet.updateAttempts, 1);
                 assert.deepEqual(tablet.calls, []);
