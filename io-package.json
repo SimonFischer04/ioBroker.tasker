@@ -1,8 +1,21 @@
 {
     "common": {
         "name": "tasker",
-        "version": "0.0.1",
+        "version": "0.0.2",
         "news": {
+            "0.0.2": {
+                "en": "Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.",
+                "de": "Lokale Tasker-Steuerung, Verwaltung mehrerer Geräte, signierte Handler- und Projektupdates, direkte APK-Updateprüfung und MCP-Hilfe.",
+                "ru": "Добавьте локальное управление Tasker, управление несколькими устройствами, подписанный обработчик и обновления проектов, прямые проверки обновлений APK и помощь MCP.",
+                "pt": "Adicione controle local do Tasker, gerenciamento de vários dispositivos, gerenciadores assinados, APKs e ajuda do MCP.",
+                "nl": "Voeg lokale Tasker-besturing, beheer van meerdere apparaten, ondertekende handler- en projectupdates, directe APK-updatecontroles en MCP-hulp toe.",
+                "fr": "Ajoutez le contrôle local des Taskers, la gestion multi-appareils, le gestionnaire signé et les mises à jour des projets, l'APK et l'aide MCP.",
+                "it": "Aggiunga il controllo Tasker locale, la gestione multidispositivo, i gestori firmati e i progetti, APK e aiuto MCP.",
+                "es": "Añada el control local de Tasker, la gestión multidispositivo, las actualizaciones firmadas de gestores y proyectos, las comprobaciones directas de APK y la ayuda de MCP.",
+                "pl": "Dodaj lokalne sterowanie Tasker, zarządzanie wieloma urządzeniami, podpisane aktualizacje obsługi i projektów, bezpośrednie sprawdzanie aktualizacji APK i pomoc MCP.",
+                "uk": "Додайте локальний контроль Tasker, управління кількома пристроями, підписані обробники та оновлення проектів, прямі перевірки оновлень APK та довідку MCP.",
+                "zh-cn": "添加本地 Tasker 控件、多设备管理、已签名的处理程序和项目更新、直接 APK 更新检查和 MCP 帮助。"
+            },
             "0.0.1": {
                 "en": "initial release",
                 "de": "Erstveröffentlichung",
