@@ -16,8 +16,6 @@ assert(Number.isInteger(port) && port > 0 && port <= 65535);
 const token = readFileSync(process.env.TASKER_E2E_TOKEN_FILE, 'ascii');
 const endpoint = { host: '127.0.0.1', port, token };
 const marker = 'Smoke marker';
-const displayOn = 'Smoke display on';
-const displayOff = 'Smoke display off';
 const unselectedTask = 'Smoke unselected task';
 
 function adb(...args) {
@@ -46,7 +44,7 @@ tests.integration(root, {
     controllerVersion: '7.2.5',
     defineAdditionalTests({ suite }) {
         suite('Tasker on Android', getHarness => {
-            it('imports the project, pairs, verifies signatures, runs tasks and reports real display state', async function () {
+            it('imports the project, pairs, verifies signatures and runs tasks by name or button', async function () {
                 this.timeout(150_000);
 
                 const client = new TaskerClient(endpoint);
@@ -92,18 +90,23 @@ tests.integration(root, {
                     'Tasker did not activate the signed handler',
                 );
                 const available = await client.listTasks();
-                assert([marker, displayOn, displayOff, unselectedTask].every(name => available.includes(name)));
+                assert([marker, unselectedTask].every(name => available.includes(name)));
                 assert(!available.includes('ioBroker Setup'));
                 assert(!available.includes('ioBroker Dispatch'));
                 await assert.rejects(client.run('ioBroker Setup'), /HTTP 404/);
                 await assert.rejects(client.run('ioBroker Dispatch'), /HTTP 404/);
 
+                assert(!hasTaskerFile('iobroker-e2e-unselected'));
+                const ranTask = await send('runTask', { deviceId: hello.deviceId, task: unselectedTask });
+                assert.deepEqual(ranTask, { ok: true });
+                await until(() => hasTaskerFile('iobroker-e2e-unselected'), 'Tasker did not run the named task');
+
                 const tasks = await send('dm:deviceAction', { deviceId: hello.deviceId, actionId: 'tasks' });
                 assert.equal(tasks.type, 'form');
-                const configured = await progress(tasks, { displayOn, displayOff, [`task_${taskId(marker)}`]: true });
+                const configured = await progress(tasks, { [`task_${taskId(marker)}`]: true });
                 assert.equal(configured.result?.refresh, 'devices');
                 assert(!(await harness.objects.getObjectAsync(fullId(`tasks.${taskId(unselectedTask)}`))));
-                assert(!hasTaskerFile('iobroker-e2e-unselected'));
+                assert(!(await harness.objects.getObjectAsync(fullId('control.display'))));
                 const button = `tasks.${taskId(marker)}`;
                 assert(!hasTaskerFile('iobroker-e2e-marker'));
                 await harness.states.setStateAsync(fullId(button), { val: true, ack: false });
@@ -112,29 +115,15 @@ tests.integration(root, {
                     'Tasker did not acknowledge and execute the marker task',
                 );
 
-                await until(
-                    async () => (await state('status.display'))?.val === true,
-                    'the emulator display was not on',
-                );
-                for (const display of [false, true]) {
-                    await harness.states.setStateAsync(fullId('control.display'), { val: display, ack: false });
-                    await until(
-                        async () =>
-                            (await state('control.display'))?.ack === true &&
-                            (await state('status.display'))?.val === display,
-                        `Tasker did not acknowledge and set display=${display}`,
-                    );
-                }
-
                 adb('shell', 'am', 'force-stop', 'net.dinglisch.android.taskerm');
-                await harness.states.setStateAsync(fullId('control.display'), { val: false, ack: false });
+                await harness.states.setStateAsync(fullId('control.runTask'), { val: marker, ack: false });
                 await until(
                     async () =>
-                        /Display off.*Could not connect/.test((await state('info.lastCommandError'))?.val ?? '') &&
-                        harness.hasLog(/Display off.*failed on "Android emulator".*Could not connect/, 'warn'),
-                    'the adapter did not report and log the failed display command',
+                        /Smoke marker.*Could not connect/.test((await state('info.lastCommandError'))?.val ?? '') &&
+                        harness.hasLog(/Smoke marker.*failed on "Android emulator".*Could not connect/, 'warn'),
+                    'the adapter did not report and log the failed task command',
                 );
-                assert.equal((await state('control.display'))?.ack, false);
+                assert.equal((await state('control.runTask'))?.ack, false);
                 assert.equal((await state('info.online'))?.val, false);
             });
         });

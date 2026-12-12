@@ -159,7 +159,10 @@ describe('Adapter interfaces', () => {
 
     it('advertises read-only help for the requested instance', () => {
         const response = getAdapterHelp('tasker.4', 42);
-        assert.deepEqual(response.commands, [{ command: 'help', write: false }]);
+        assert.deepEqual(response.commands, [
+            { command: 'help', write: false },
+            { command: 'runTask', write: true },
+        ]);
         assert.match(response.help, /tasker\.4\.devices\.<deviceId>/);
         assert.match(response.help, /42 seconds/);
         assert.doesNotMatch(response.help, /tasker\.0/);

@@ -27,7 +27,7 @@ Control Android devices with Tasker over the local network. One ioBroker instanc
 1. Download `Tasker.prj.xml` in the Tasker instance settings or use [the bundled file](admin/Tasker.prj.xml). In Tasker, long-press a project tab and import the file. Enable the **ioBroker HTTP** profile.
 2. Run **ioBroker Setup**. It copies the bearer token to the clipboard. The token can also be found in Tasker's `%IoBrokerToken` global.
 3. Choose **Add Tasker device** under the **Devices** tab or in the Device Manager. Enter the phone's address, port and token. The adapter installs the signed handler automatically.
-4. On the device card, choose **Load tasks**. Select existing named Tasker tasks to expose as buttons. To create a display switch, optionally select two existing tasks that turn the screen on and off.
+4. On the device card, choose **Load tasks** to create buttons for selected Tasker tasks. Use `control.runTask` or `sendTo` to run any existing Tasker task by name.
 
 The bearer token authorizes commands at the Tasker endpoint. The Device Manager selection controls which task buttons ioBroker exposes.
 
@@ -39,16 +39,27 @@ Device IDs remain stable when their name or network address changes. Each device
 
 | ID | Use |
 | --- | --- |
+| `control.runTask` | Write the exact name of a Tasker task with `ack: false`. |
 | `tasks.<actionId>` | Write `true` with `ack: false` for each task press. |
-| `control.display` | Write `true` or `false` with `ack: false` to request display on or off. Available when both display tasks are assigned. |
-| `status.display` | Screen state observed by Tasker, polled and read again after a display command. |
 | `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and current device or handler update error. |
 | `info.lastCommandError` | Most recent failed command and its error. Successful status polls leave it available for diagnosis. |
 | `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and whether the bundled revision exceeds the highest revision Tasker has installed. |
 | `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
 | `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |
 
-Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. The adapter acknowledges the write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged. The adapter logs a warning and stores the error in `info.lastCommandError`. Each command is attempted once. Use `status.display` to check the screen state reported by Tasker. If a command times out, check the device before retrying because the task may already have run.
+The adapter acknowledges a command write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged. The adapter logs a warning and stores the error in `info.lastCommandError`. Each command is attempted once. If a command times out, check the device before retrying because the task may already have run.
+
+Existing display mappings and screen-state data points continue to work on devices that already have them.
+
+## Run a task from a script
+
+Use the device UUID from `tasker.0.devices.<deviceId>` and the task's name in Tasker. The callback reports `{ ok: true }` on success or `{ ok: false, error }` on failure.
+
+```javascript
+sendTo('tasker.0', 'runTask', { deviceId, task: 'Play music' }, result => {
+    if (!result.ok) log(result.error, 'warn');
+});
+```
 
 ## MCP help
 
@@ -88,7 +99,7 @@ gh secret set TASKER_RELEASE_PRIVATE_KEY --repo SimonFischer04/ioBroker.tasker <
 
 After the tag passes the regular tests, the deploy job signs `tasker/handler-release.json` from the tagged source and includes the generated file in the npm package. The job checks the pinned public key, the committed project XML and handler revisions from earlier tags. An unchanged handler can keep its revision. A handler with different content or compatibility metadata needs a higher revision. Only the tag-deploy signing step receives the repository secret.
 
-Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
+Before a release, verify import, pairing, task execution, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 
 ## Changelog
 <!--
@@ -98,7 +109,7 @@ Before a release, verify import, pairing, display and task control, a signed upg
 
 ### **WORK IN PROGRESS**
 
-- (SimonFischer04) Select existing Tasker tasks by name in Device Manager and report transport errors consistently on the device card.
+- (SimonFischer04) Run existing Tasker tasks by name, create task buttons in Device Manager and report transport errors consistently on the device card.
 
 ### 0.0.2 (2026-12-12)
 
