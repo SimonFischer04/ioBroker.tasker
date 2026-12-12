@@ -13,12 +13,8 @@ function listTasks() {
 
 function handle(request) {
     switch (request.op) {
-        case 'status': {
-            var screen = String(global('SCREEN'));
-            return screen === 'on' || screen === 'off'
-                ? [200, { ok: true, display: screen === 'on' }]
-                : [503, { ok: false, error: 'Display state is unavailable.' }];
-        }
+        case 'status':
+            return [200, { ok: true }];
         case 'listTasks':
             return [200, { ok: true, tasks: listTasks() }];
         case 'run':
@@ -35,7 +31,7 @@ function handle(request) {
 if (handler_mode === 'selfTest') {
     var statusTest = handle({ op: 'status' });
     var rejectTest = handle({ op: 'run', task: bridgeTaskNames[0] });
-    if ([200, 503].includes(statusTest[0]) && rejectTest[0] === 404) {
+    if (statusTest[0] === 200 && rejectTest[0] === 404) {
         handler_ready = '1';
     }
 } else {

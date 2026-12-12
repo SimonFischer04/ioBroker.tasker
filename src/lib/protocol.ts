@@ -205,14 +205,6 @@ export class TaskerClient {
         await this.request('update', { manifest, signature, script }, 25_000);
     }
 
-    async status(): Promise<boolean> {
-        const { display } = await this.request('status');
-        if (typeof display !== 'boolean') {
-            throw new Error('Tasker did not return a display state.');
-        }
-        return display;
-    }
-
     async listTasks(): Promise<string[]> {
         const { tasks } = await this.request('listTasks');
         if (!Array.isArray(tasks) || !tasks.every(isTaskName)) {

@@ -8,11 +8,15 @@ const { taskerProjectVersion } = require('../build/lib/project');
 
 const release = loadRelease(path.join(__dirname, '..', 'tasker'));
 const token = 'ab'.repeat(32);
-const tasks = ['Wake screen', 'Lock screen', 'Play music', 'ioBroker: Existing automation', 'Read notifications'];
+const musicTask = 'Play music';
+const prefixedTask = 'ioBroker: Existing automation';
+const notificationTask = 'Read notifications';
+const calendarTask = 'Open calendar';
+const photoTask = 'Archiv öffnen 📷';
 const deviceIds = ['5861dc5a-30d6-4df1-b90d-524102feb258', 'f1ba4068-f52d-40df-b49d-96cc7cca1a2a'];
 const downloadArchive = 'https://tasker.joaoapps.com/releases/direct/';
 
-async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
+async function phone(deviceId, edition, projectVersion, handlerVersion = 0, tasks = []) {
     const device = {
         deviceId,
         projectVersion,
@@ -20,11 +24,10 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
         highestHandlerVersion: handlerVersion,
         updates: 0,
         updateAttempts: 0,
-        display: false,
+        tasks,
         calls: [],
         offline: false,
         tasksOffline: false,
-        displayChecks: 0,
     };
     device.server = createServer(async (request, response) => {
         if (device.offline) {
@@ -70,10 +73,6 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
                 device.highestHandlerVersion = release.version;
                 device.updates++;
                 break;
-            case 'status':
-                device.displayChecks++;
-                result.display = device.display;
-                break;
             case 'listTasks':
                 if (device.tasksOffline) {
                     request.socket.destroy();
@@ -93,9 +92,6 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0) {
                     break;
                 }
                 device.calls.push(task);
-                if (task === tasks[0] || task === tasks[1]) {
-                    device.display = task === tasks[0];
-                }
                 break;
             default:
                 throw new Error(`Unexpected Tasker operation ${op}`);
@@ -236,10 +232,20 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.match(help.help, /interval is 5 seconds/);
                 assert.equal((await send('dm:instanceInfo')).apiVersion, 'v3');
 
-                const direct = await phone(deviceIds[0], 'direct', taskerProjectVersion);
+                const direct = await phone(deviceIds[0], 'direct', taskerProjectVersion, 0, [
+                    musicTask,
+                    prefixedTask,
+                    notificationTask,
+                ]);
                 phones.push(direct);
-                const previousHandlerVersion = release.version - 1;
-                const tablet = await phone(deviceIds[1], 'play', release.minProjectVersion - 1, previousHandlerVersion);
+                const previousHandlerVersion = 1;
+                const tablet = await phone(
+                    deviceIds[1],
+                    'play',
+                    release.minProjectVersion - 1,
+                    previousHandlerVersion,
+                    [calendarTask, photoTask],
+                );
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -308,45 +314,71 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(await value(direct, 'info.online'), true);
                 assert.equal(await value(direct, 'info.lastError'), '');
 
-                assert.deepEqual(await runTask(direct, tasks[4]), { ok: true });
-                assert.deepEqual(direct.calls, [tasks[4]]);
-                const missing = await runTask(direct, 'No such task');
+                assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
+                assert.deepEqual(direct.calls, [notificationTask]);
+                const missing = await runTask(direct, calendarTask);
                 assert.equal(missing.ok, false);
                 assert.match(missing.error, /Task is missing/);
                 const invalid = await runTask(direct, '');
                 assert.equal(invalid.ok, false);
                 assert.match(invalid.error, /exact Tasker task name/);
-                assert(!(await harness.objects.getObjectAsync(fullId(direct, 'control.display'))));
-                assert(!(await harness.objects.getObjectAsync(fullId(direct, 'status.display'))));
-                await harness.states.setStateAsync(fullId(direct, 'control.runTask'), { val: tasks[3], ack: false });
+                await harness.states.setStateAsync(fullId(direct, 'control.runTask'), {
+                    val: prefixedTask,
+                    ack: false,
+                });
                 await until(
                     async () => (await state(direct, 'control.runTask'))?.ack === true,
                     'named command not acknowledged',
                 );
-                assert.deepEqual(direct.calls, [tasks[4], tasks[3]]);
+                assert.deepEqual(direct.calls, [notificationTask, prefixedTask]);
 
-                for (const device of phones) {
+                const selected = [
+                    [direct, musicTask],
+                    [tablet, calendarTask],
+                ];
+                for (const [device, task] of selected) {
                     const dialog = await deviceAction(device, 'tasks');
                     assert.equal(dialog.type, 'form', dialog.message);
-                    assert(JSON.stringify(dialog).includes('Play music'));
-                    assert(JSON.stringify(dialog).includes('ioBroker: Existing automation'));
-                    assert(!Object.hasOwn(dialog.form.schema.items, 'displayOn'));
-                    assert(!Object.hasOwn(dialog.form.schema.items, 'displayOff'));
+                    const items = dialog.form.schema.items;
+                    assert.deepEqual(
+                        Object.keys(items).sort(),
+                        ['note', ...device.tasks.map(name => `task_${taskId(name)}`)].sort(),
+                    );
+                    for (const name of device.tasks) {
+                        assert.equal(items[`task_${taskId(name)}`].label, name);
+                        assert.equal(items[`task_${taskId(name)}`].type, 'checkbox');
+                    }
                     const result = await progress(dialog, {
-                        data: { [`task_${taskId(tasks[2])}`]: true },
+                        data: { [`task_${taskId(task)}`]: true },
                     });
                     assert.equal(result.result.refresh, 'devices');
                 }
-                const music = `tasks.${taskId(tasks[2])}`;
-                assert(!(await harness.objects.getObjectAsync(fullId(direct, `tasks.${taskId(tasks[3])}`))));
-                await harness.states.setStateAsync(fullId(direct, music), { val: true, ack: false });
-                await until(() => direct.calls.length === 3, 'music task did not run');
+                const configured = await send('dm:loadDevices');
+                for (const [device, task] of selected) {
+                    const card = configured.add.find(item => item.id === device.deviceId);
+                    assert.deepEqual(
+                        card.controls.map(({ id, type, label }) => ({ id, type, label })),
+                        [{ id: taskId(task), type: 'button', label: task }],
+                    );
+                    const clicked = await send('dm:deviceControl', {
+                        deviceId: device.deviceId,
+                        controlId: taskId(task),
+                        state: true,
+                    });
+                    assert.equal(clicked.type, 'result');
+                    await until(
+                        async () => (await state(device, `tasks.${taskId(task)}`))?.ack === true,
+                        `button for ${task} did not run`,
+                    );
+                }
+                const music = `tasks.${taskId(musicTask)}`;
+                assert(!(await harness.objects.getObjectAsync(fullId(direct, `tasks.${taskId(prefixedTask)}`))));
                 await harness.states.setStateAsync(fullId(direct, music), { val: true, ack: false });
                 await until(() => direct.calls.length === 4, 'repeated task press was lost');
-                assert.deepEqual(direct.calls, [tasks[4], tasks[3], tasks[2], tasks[2]]);
-                assert.deepEqual(tablet.calls, []);
+                assert.deepEqual(direct.calls, [notificationTask, prefixedTask, musicTask, musicTask]);
+                assert.deepEqual(tablet.calls, [calendarTask]);
 
-                direct.rejectedTask = tasks[2];
+                direct.rejectedTask = musicTask;
                 await harness.states.setStateAsync(fullId(direct, music), { val: true, ack: false });
                 await until(
                     async () => /Play music.*HTTP 500/.test((await value(direct, 'info.lastCommandError')) ?? ''),
@@ -363,22 +395,23 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal((await state(direct, music)).ack, false);
 
                 tablet.offline = true;
-                await harness.states.setStateAsync(fullId(tablet, 'control.runTask'), { val: tasks[4], ack: false });
+                await harness.states.setStateAsync(fullId(tablet, 'control.runTask'), { val: photoTask, ack: false });
                 await until(
                     async () =>
-                        /Read notifications.*Could not connect/.test(
-                            (await value(tablet, 'info.lastCommandError')) ?? '',
-                        ),
+                        /Archiv öffnen.*Could not connect/.test((await value(tablet, 'info.lastCommandError')) ?? ''),
                     'failed named command did not report a connection error',
                 );
                 await until(
-                    () => harness.hasLog('"Read notifications" failed on "Tablet": Could not connect', 'warn'),
+                    () => harness.hasLog('"Archiv öffnen 📷" failed on "Tablet": Could not connect', 'warn'),
                     'failed named command did not log its device, command and error',
                 );
                 assert.equal((await state(tablet, 'control.runTask')).ack, false);
-                await harness.states.setStateAsync(fullId(tablet, music), { val: true, ack: false });
+                await harness.states.setStateAsync(fullId(tablet, `tasks.${taskId(calendarTask)}`), {
+                    val: true,
+                    ack: false,
+                });
                 await until(
-                    () => harness.hasLog('"Play music" failed on "Tablet": Could not connect', 'warn'),
+                    () => harness.hasLog('"Open calendar" failed on "Tablet": Could not connect', 'warn'),
                     'failed task command did not log its device, command and error',
                 );
                 await until(
@@ -399,63 +432,18 @@ tests.integration(path.join(__dirname, '..'), {
                 );
                 assert.equal(await value(tablet, 'info.updateAvailable'), false);
                 assert.equal(tablet.updateAttempts, 1);
-                assert.deepEqual(tablet.calls, []);
+                assert.deepEqual(tablet.calls, [calendarTask]);
 
                 const unassign = await deviceAction(direct, 'tasks');
                 const unassigned = await progress(unassign, {
-                    data: { [`task_${taskId(tasks[2])}`]: false },
+                    data: { [`task_${taskId(musicTask)}`]: false },
                 });
                 assert.equal(unassigned.result.refresh, 'devices');
                 assert(!(await harness.objects.getObjectAsync(fullId(direct, music))));
-                assert(!(await harness.objects.getObjectAsync(fullId(direct, 'control.display'))));
 
                 const saved = await harness.objects.getObjectAsync(fullId(direct));
                 assert.deepEqual(saved.native.tasks, []);
-                assert(!Object.hasOwn(saved.native, 'displayOn'));
-                assert(!Object.hasOwn(saved.native, 'displayOff'));
-                assert.equal(direct.displayChecks + tablet.displayChecks, 0);
                 assert.equal(direct.updates, 1);
-            });
-        });
-
-        suite('Existing display mappings', getHarness => {
-            let device;
-            after(async () => {
-                if (device) {
-                    await new Promise(resolve => device.server.close(resolve));
-                }
-            });
-            it('restores a previously configured display switch alongside generic task commands', async function () {
-                this.timeout(60_000);
-                const harness = getHarness();
-                device = await phone(deviceIds[0], 'play', taskerProjectVersion, release.version);
-                const fullId = `tasker.0.devices.${device.deviceId}`;
-                await harness.objects.setObjectAsync(fullId, {
-                    type: 'device',
-                    common: { name: 'Existing phone' },
-                    native: {
-                        host: '127.0.0.1',
-                        port: device.port,
-                        encryptedToken: await harness.encryptValue(token),
-                        enabled: true,
-                        tasks: [tasks[2]],
-                        displayOn: tasks[0],
-                        displayOff: tasks[1],
-                    },
-                });
-                await harness.startAdapter();
-                await until(
-                    async () => (await harness.states.getStateAsync(`${fullId}.info.online`))?.val === true,
-                    'existing phone did not come online',
-                );
-                assert(await harness.objects.getObjectAsync(`${fullId}.control.runTask`));
-                await harness.states.setStateAsync(`${fullId}.control.display`, { val: true, ack: false });
-                await until(
-                    async () => (await harness.states.getStateAsync(`${fullId}.status.display`))?.val === true,
-                    'existing display switch did not run its saved task',
-                );
-                assert.deepEqual(device.calls, [tasks[0]]);
-                assert.equal((await harness.states.getStateAsync(`${fullId}.control.display`))?.ack, true);
             });
         });
     },

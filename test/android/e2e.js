@@ -106,10 +106,20 @@ tests.integration(root, {
                 const configured = await progress(tasks, { [`task_${taskId(marker)}`]: true });
                 assert.equal(configured.result?.refresh, 'devices');
                 assert(!(await harness.objects.getObjectAsync(fullId(`tasks.${taskId(unselectedTask)}`))));
-                assert(!(await harness.objects.getObjectAsync(fullId('control.display'))));
+                const devices = await send('dm:loadDevices');
+                const card = devices.add.find(device => device.id === hello.deviceId);
+                assert.deepEqual(
+                    card.controls.map(({ id, type, label }) => ({ id, type, label })),
+                    [{ id: taskId(marker), type: 'button', label: marker }],
+                );
                 const button = `tasks.${taskId(marker)}`;
                 assert(!hasTaskerFile('iobroker-e2e-marker'));
-                await harness.states.setStateAsync(fullId(button), { val: true, ack: false });
+                const clicked = await send('dm:deviceControl', {
+                    deviceId: hello.deviceId,
+                    controlId: taskId(marker),
+                    state: true,
+                });
+                assert.equal(clicked.type, 'result');
                 await until(
                     async () => (await state(button))?.ack === true && hasTaskerFile('iobroker-e2e-marker'),
                     'Tasker did not acknowledge and execute the marker task',

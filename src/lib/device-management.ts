@@ -113,25 +113,6 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                 );
             }
             const controls: NonNullable<Parameters<typeof context.addDevice>[0]['controls']> = [];
-            if (settings.display) {
-                items.display = { type: 'state', foreign: true, oid: `${path}.status.display`, label: 'Display' };
-                if (settings.enabled) {
-                    controls.push({
-                        id: 'display',
-                        type: 'switch',
-                        label: 'Display',
-                        stateId: `${path}.status.display`,
-                        getStateHandler: () => this.controlState(`${path}.status.display`),
-                        handler: async (_id, _control, value) => {
-                            if (typeof value !== 'boolean') {
-                                return { error: { code: 400, message: 'Expected a boolean display command.' } };
-                            }
-                            await this.adapter.setForeignStateAsync(`${path}.control.display`, value, false);
-                            return this.controlState(`${path}.status.display`);
-                        },
-                    });
-                }
-            }
             if (settings.enabled) {
                 for (const task of settings.tasks) {
                     const key = taskId(task);

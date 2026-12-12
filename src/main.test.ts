@@ -59,7 +59,6 @@ describe('Phone requests', () => {
             const context = {
                 handler_mode: 'execute',
                 bridge_request: JSON.stringify(request),
-                global: () => 'on',
                 bridge_tasks: [...tasks, '', 'ioBroker Dispatch', 'ioBroker Setup'],
             };
             runInNewContext(handler, context);
@@ -67,7 +66,7 @@ describe('Phone requests', () => {
             assert.equal(Reflect.get(context, 'handler_status'), status);
             assert.equal(Reflect.get(context, 'handler_task'), expectedTask);
             if (request.op === 'status') {
-                assert.equal(JSON.parse(Reflect.get(context, 'handler_body')).display, true);
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true });
             }
             if (request.op === 'listTasks') {
                 assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, tasks);
@@ -76,7 +75,7 @@ describe('Phone requests', () => {
     });
 
     it('does not execute a task during the self-test', () => {
-        const context = { handler_mode: 'selfTest', global: () => 'on' };
+        const context = { handler_mode: 'selfTest' };
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
         assert.equal(Reflect.get(context, 'handler_task'), '');

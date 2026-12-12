@@ -49,7 +49,7 @@ Device IDs remain stable when their name or network address changes. Each device
 
 The adapter acknowledges a command write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged. The adapter logs a warning and stores the error in `info.lastCommandError`. Each command is attempted once. If a command times out, check the device before retrying because the task may already have run.
 
-Existing display mappings and screen-state data points continue to work on devices that already have them.
+For automations using the old screen switch, write the desired Tasker task name to `control.runTask`.
 
 ## Run a task from a script
 
@@ -108,7 +108,7 @@ Before a release, verify import, pairing, task execution, a signed upgrade and r
 -->
 ### **WORK IN PROGRESS**
 
-- (SimonFischer04) Run existing Tasker tasks by name, create task buttons in Device Manager and report transport errors consistently on the device card.
+- (SimonFischer04) Run existing Tasker tasks by name, create generic task buttons in Device Manager and report transport errors consistently on the device card.
 
 ### 0.0.3 (2026-12-12)
 
