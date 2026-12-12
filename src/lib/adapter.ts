@@ -54,6 +54,7 @@ export class Tasker extends utils.Adapter {
     private readonly devices = new Map<string, Device>();
     private readonly adding = new Set<string>();
     private readonly abort = new AbortController();
+    private initialization?: Promise<void>;
     private initialized = false;
     private timer?: ReturnType<Tasker['setInterval']>;
     private release?: Release;
@@ -65,7 +66,10 @@ export class Tasker extends utils.Adapter {
     constructor(options: Partial<utils.AdapterOptions> = {}) {
         super({ ...options, name: 'tasker' });
         new TaskerDeviceManagement(this);
-        this.on('ready', () => void this.onReady().catch(error => this.log.error(errorMessage(error))));
+        this.on('ready', () => {
+            this.initialization = this.onReady();
+            void this.initialization.catch(error => this.log.error(errorMessage(error)));
+        });
         this.on(
             'stateChange',
             (id, state) => void this.onStateChange(id, state).catch(error => this.log.error(errorMessage(error))),
@@ -263,6 +267,7 @@ export class Tasker extends utils.Adapter {
     }
 
     async addDevice(endpoint: Endpoint, name: string): Promise<void> {
+        await this.initialization;
         if (!this.initialized || this.abort.signal.aborted) {
             throw new Error('The adapter is not ready.');
         }

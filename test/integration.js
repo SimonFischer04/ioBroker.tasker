@@ -174,7 +174,7 @@ tests.integration(path.join(__dirname, '..'), {
                     const result = await progress(dialog, {
                         data: { name, host: '127.0.0.1', port: device.port, token },
                     });
-                    assert.equal(result.type, 'result');
+                    assert.equal(result.type, 'result', result.message);
                     assert.equal(result.result.refresh, true);
                     const object = await harness.objects.getObjectAsync(fullId(device));
                     assert.equal(object.common.name, name);

@@ -84,6 +84,7 @@ tests.integration(root, {
                 const pair = await send('dm:instanceAction', { actionId: 'newDevice' });
                 assert.equal(pair.type, 'form');
                 const pairing = await progress(pair, { ...endpoint, name: 'Android emulator' });
+                assert.equal(pairing.type, 'result', pairing.message);
                 assert.equal(pairing.result?.refresh, true, 'Tasker did not pair');
                 assert.equal((await send('dm:loadDevices')).total, 1);
                 await until(
