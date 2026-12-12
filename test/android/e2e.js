@@ -80,10 +80,12 @@ tests.integration(root, {
                 const fullId = name => `tasker.0.devices.${hello.deviceId}.${name}`;
                 const state = name => harness.states.getStateAsync(fullId(name));
                 const progress = (dialog, data) => send('dm:actionProgress', { origin: dialog.origin, data });
+                assert.equal((await send('dm:instanceInfo')).apiVersion, 'v3');
                 const pair = await send('dm:instanceAction', { actionId: 'newDevice' });
                 assert.equal(pair.type, 'form');
                 const pairing = await progress(pair, { ...endpoint, name: 'Android emulator' });
                 assert.equal(pairing.result?.refresh, true, 'Tasker did not pair');
+                assert.equal((await send('dm:loadDevices')).total, 1);
                 await until(
                     async () => (await state('info.handlerVersion'))?.val === String(release.version),
                     'Tasker did not activate the signed handler',
