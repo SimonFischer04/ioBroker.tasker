@@ -27,12 +27,13 @@ Device IDs remain stable when their name or network address changes. Each device
 | `tasks.<actionId>` | Write `true` with `ack: false` for each task press. |
 | `control.display` | Write `true` or `false` with `ack: false` to request display on or off. Available when both display tasks are assigned. |
 | `status.display` | Screen state observed by Tasker, polled and read again after a display command. |
-| `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and latest error. |
-| `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and availability of a newer handler. |
+| `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and current device or handler update error. |
+| `info.lastCommandError` | Most recent failed command and its error. Successful status polls leave it available for diagnosis. |
+| `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and whether the bundled revision exceeds the highest revision Tasker has installed. |
 | `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
 | `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |
 
-Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. The adapter acknowledges the write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged and `info.lastError` reports the error. The adapter does not retry the command. Use `status.display` to check the screen state reported by Tasker. If a command times out, check the device before retrying because the task may already have run.
+Write to `control.display` from your VIS widget or automation in place of separate `/on` and `/off` requests. The adapter acknowledges the write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged. The adapter logs a warning and stores the error in `info.lastCommandError`. Each command is attempted once. Use `status.display` to check the screen state reported by Tasker. If a command times out, check the device before retrying because the task may already have run.
 
 ## MCP help
 
@@ -44,7 +45,7 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 
 ## Updates
 
-- **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. It can restore the previous handler after an execution failure.
+- **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. After a rollback, the adapter waits for a signed revision newer than the highest revision Tasker has installed.
 - **Project.** The Device Manager compares the installed and bundled project revisions. It shows the reason for a manual reimport and links to the XML. Import it in Tasker and confirm replacing the **ioBroker** project. Run **ioBroker Setup** to restore the saved token if needed.
 - **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
 
@@ -58,7 +59,9 @@ npm run build
 npm run test:integration
 ```
 
-Run `npm run build:phone -- /path/to/release-private.pem` to generate the phone assets locally. The command uses `handlerVersion` from `tasker/project.json` and requires the same RSA private key. Store the key outside the repository. For changes to the Tasker project, increase `version` and commit the regenerated XML. For changes to the handler or its minimum project version, increase `handlerVersion`. To rotate the signing key, increase both versions and run `npm run build:phone -- /path/to/new-key.pem <handlerVersion> --new-project-key`. Devices need to reimport a project that pins the new key.
+For changes to the handler or its minimum project version, increase `handlerVersion` in `tasker/project.json`. For changes to the importable Tasker project, increase `version` in the same file. Run `npm run build:phone -- /path/to/release-private.pem` and commit the regenerated `tasker/handler-release.json` and any changes to `admin/Tasker.prj.xml`. PR tests verify the checked-in bundle's signature, source and revision metadata using the public key. Store the private key outside the repository.
+
+To rotate the signing key, increase both versions and run `npm run build:phone -- /path/to/new-key.pem <handlerVersion> --new-project-key`. Commit the updated public key and generated files. Devices need to reimport the project that pins the new key.
 
 ### Release signing
 
@@ -68,7 +71,7 @@ Add the private PEM that matches `tasker/release-public.pem` as the repository A
 gh secret set TASKER_RELEASE_PRIVATE_KEY --repo SimonFischer04/ioBroker.tasker < /path/to/release-private.pem
 ```
 
-On a release tag, the deploy job signs `tasker/handler-release.json` from the tagged source and includes the generated file in the npm package. The job checks the pinned public key, the committed project XML and handler revisions from earlier tags. An unchanged handler can keep its revision. A handler with different content or compatibility metadata needs a higher revision. The signing secret is scoped to the signing step.
+After the tag passes the regular tests, the deploy job signs `tasker/handler-release.json` from the tagged source and includes the generated file in the npm package. The job checks the pinned public key, the committed project XML and handler revisions from earlier tags. An unchanged handler can keep its revision. A handler with different content or compatibility metadata needs a higher revision. Only the tag-deploy signing step receives the repository secret.
 
 Before a release, verify import, pairing, display and task control, a signed upgrade and rollback on a physical Android device. The HTTP Request and Tasker action layouts were cross-checked against the [TaskerMCP project](https://github.com/pmaxhogan/tasker-mcp/blob/main/scripts/build-phone-project.ts) and Tasker's action documentation.
 

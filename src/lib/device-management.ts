@@ -100,7 +100,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     'projectLatestVersion',
                     tr('Bundled Tasker project', 'Mitgeliefertes Tasker-Projekt'),
                 ),
-                lastError: info('lastError', tr('Last error', 'Letzter Fehler')),
+                lastError: info('lastError', tr('Device or update error', 'Geräte- oder Updatefehler')),
+                lastCommandError: info(
+                    'lastCommandError',
+                    tr('Last failed command', 'Letzter fehlgeschlagener Befehl'),
+                ),
             };
             if (app?.edition === 'direct') {
                 items.taskerLatestVersion = info(

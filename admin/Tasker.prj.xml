@@ -9,7 +9,7 @@
   <Task sr="task9001">
     <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9001</id><nme>ioBroker Dispatch</nme><pri>50</pri><rty>2</rty>
     <Action sr="act0" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global local, http_request_headers */
+/* global http_request_body, http_request_headers */
 var bridge_route = 'respond';
 var bridge_status = '500';
 var bridge_body = '{"ok":false,"error":"Tasker bridge did not respond"}';
@@ -30,15 +30,6 @@ function rejectRequest(status, error) {
 function authorized(token) {
     var headers =
         typeof http_request_headers !== 'undefined' &amp;&amp; Array.isArray(http_request_headers) ? http_request_headers : [];
-    if (!headers.length) {
-        for (var index = 1; index &lt;= 128; index++) {
-            var header = local(`http_request_headers${index}`);
-            if (!header || header === `%http_request_headers${index}`) {
-                break;
-            }
-            headers.push(header);
-        }
-    }
     var match;
     for (var i = 0; i &lt; headers.length; i++) {
         var item = /^\s*authorization\s*:\s*bearer\s+([0-9a-f]{64})\s*$/i.exec(String(headers[i]));
@@ -70,7 +61,7 @@ function readRequest() {
         rejectRequest(401, 'Unauthorized.');
         return;
     }
-    var raw = String(local('http_request_body') || '');
+    var raw = typeof http_request_body === 'string' ? http_request_body : '';
     if (raw.length &gt; 100_000) {
         rejectRequest(413, 'Request is too large.');
         return;
@@ -221,9 +212,11 @@ void prepareRequest() throws Exception {
             reject(503, "Run ioBroker Setup in Tasker first.");
             return;
         }
+        int handlerVersion = active == null ? 0 : active.getInt("version");
         JSONObject hello = new JSONObject().put("ok", true).put("deviceId", id)
             .put("protocolVersion", 1).put("projectVersion", project)
-            .put("handlerVersion", active == null ? 0 : active.getInt("version"));
+            .put("handlerVersion", handlerVersion)
+            .put("highestHandlerVersion", storage.optInt("highest", handlerVersion));
         try {
             hello.put("taskerApp", taskerApp());
         } catch (Exception unavailableAppMetadata) {
@@ -618,12 +611,9 @@ try {
     <Action sr="act12" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_run</lhs><op>0</op><rhs>1</rhs></Condition></ConditionList></Action>
     <Action sr="act13" ve="7"><code>549</code><Str sr="arg0" ve="3">%err</Str><Int sr="arg1" val="0"/><Int sr="arg2" val="1"/><Int sr="arg3" val="0"/></Action>
     <Action sr="act14" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3"></Str><Str sr="arg3" ve="3"></Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
-    <Action sr="act15" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global local */
-var bridge_status = local('bridge_status');
-var bridge_body = local('bridge_body');
-var error = local('err');
-if (error &amp;&amp; error !== '%err') {
+    <Action sr="act15" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
+/* global err, bridge_status:writable, bridge_body:writable */
+if (typeof err !== 'undefined' &amp;&amp; err &amp;&amp; err !== '%err') {
     bridge_status = '500';
     bridge_body = '{"ok":false,"error":"Tasker could not perform the requested task."}';
 }</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>

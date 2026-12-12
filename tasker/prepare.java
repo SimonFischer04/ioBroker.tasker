@@ -28,9 +28,11 @@ void prepareRequest() throws Exception {
             reject(503, "Run ioBroker Setup in Tasker first.");
             return;
         }
+        int handlerVersion = active == null ? 0 : active.getInt("version");
         JSONObject hello = new JSONObject().put("ok", true).put("deviceId", id)
             .put("protocolVersion", 1).put("projectVersion", project)
-            .put("handlerVersion", active == null ? 0 : active.getInt("version"));
+            .put("handlerVersion", handlerVersion)
+            .put("highestHandlerVersion", storage.optInt("highest", handlerVersion));
         try {
             hello.put("taskerApp", taskerApp());
         } catch (Exception unavailableAppMetadata) {

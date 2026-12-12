@@ -1,0 +1,3 @@
+# Keep signed Tasker sources and generated assets stable across checkouts.
+/tasker/** text=auto eol=lf
+/admin/Tasker.prj.xml text eol=lf

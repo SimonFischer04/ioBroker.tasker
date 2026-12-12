@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global local, http_request_headers */
+/* global http_request_body, http_request_headers */
 var bridge_route = 'respond';
 var bridge_status = '500';
 var bridge_body = '{"ok":false,"error":"Tasker bridge did not respond"}';
@@ -20,15 +20,6 @@ function rejectRequest(status, error) {
 function authorized(token) {
     var headers =
         typeof http_request_headers !== 'undefined' && Array.isArray(http_request_headers) ? http_request_headers : [];
-    if (!headers.length) {
-        for (var index = 1; index <= 128; index++) {
-            var header = local(`http_request_headers${index}`);
-            if (!header || header === `%http_request_headers${index}`) {
-                break;
-            }
-            headers.push(header);
-        }
-    }
     var match;
     for (var i = 0; i < headers.length; i++) {
         var item = /^\s*authorization\s*:\s*bearer\s+([0-9a-f]{64})\s*$/i.exec(String(headers[i]));
@@ -60,7 +51,7 @@ function readRequest() {
         rejectRequest(401, 'Unauthorized.');
         return;
     }
-    var raw = String(local('http_request_body') || '');
+    var raw = typeof http_request_body === 'string' ? http_request_body : '';
     if (raw.length > 100_000) {
         rejectRequest(413, 'Request is too large.');
         return;
