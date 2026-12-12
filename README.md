@@ -106,10 +106,13 @@ Before a release, verify import, pairing, task execution, a signed upgrade and r
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
-
 ### **WORK IN PROGRESS**
 
 - (SimonFischer04) Run existing Tasker tasks by name, create task buttons in Device Manager and report transport errors consistently on the device card.
+
+### 0.0.3 (2026-12-12)
+
+- (SimonFischer04) Use an HTTPS repository URL so CI can publish to npm with trusted publishing.
 
 ### 0.0.2 (2026-12-12)
 

@@ -1,8 +1,21 @@
 {
     "common": {
         "name": "tasker",
-        "version": "0.0.2",
+        "version": "0.0.3",
         "news": {
+            "0.0.3": {
+                "en": "Use an HTTPS repository URL so CI can publish to npm with trusted publishing.",
+                "de": "HTTPS-Repository-URL, damit CI per Trusted Publishing auf npm veröffentlichen kann.",
+                "ru": "Используйте URL-адрес репозитория HTTPS, чтобы CI могла публиковать в npm с помощью доверенной публикации.",
+                "pt": "Use um URL de repositório HTTPS para que o CI publique no npm com confiança.",
+                "nl": "Gebruik een URL voor de HTTPS-repository zodat ik met Trusted Publishing naar npm kan publiceren.",
+                "fr": "Utilisez une URL de dépôt HTTPS pour que CI publie sur npm avec Trusted Publishing.",
+                "it": "Usa un URL HTTPS in modo che CI possa pubblicare su npm con fiducia.",
+                "es": "Utilice una URL de repositorio HTTPS para que CI publique en npm con confianza.",
+                "pl": "Użyj adresu URL repozytorium HTTPS, aby CI mógł publikować do npm z zaufanym publikowaniem.",
+                "uk": "Використовуйте URL-адресу репозиторію HTTPS, щоб CI міг публікувати в npm з довіреною публікацією.",
+                "zh-cn": "使用 HTTPS 存储库 URL，这样 CI 就可以通过可信发布到 npm。"
+            },
             "0.0.2": {
                 "en": "Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.",
                 "de": "Lokale Tasker-Steuerung, Verwaltung mehrerer Geräte, signierte Handler- und Projektupdates, direkte APK-Updateprüfung und MCP-Hilfe.",
