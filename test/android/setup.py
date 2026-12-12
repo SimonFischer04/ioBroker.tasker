@@ -129,6 +129,9 @@ def finish_onboarding():
             pass
         elif find(nodes, text='TASKS') is not None and find(nodes, **{'content-desc': 'More options'}) is not None:
             return
+        elif app == PACKAGE and len(nodes) == 1 and not labels:
+            # Tasker can leave its transparent activity in front when Settings closes.
+            launch()
         time.sleep(1)
     raise RuntimeError('Tasker onboarding did not reach the main tabs')
 
