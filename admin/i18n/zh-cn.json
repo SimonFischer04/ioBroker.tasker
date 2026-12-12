@@ -1,5 +1,6 @@
 {
-    "tasker adapter settings": "tasker的适配器设置",
-    "option1": "选项1",
-    "option2": "选项2"
+    "Devices": "设备",
+    "Settings": "设置",
+    "Status interval (seconds)": "状态刷新间隔（秒）",
+    "Download the Tasker project": "下载 Tasker 项目"
 }

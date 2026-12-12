@@ -1,5 +1,6 @@
 {
-    "tasker adapter settings": "Adapter settings for tasker",
-    "option1": "option1",
-    "option2": "option2"
+    "Devices": "Devices",
+    "Settings": "Settings",
+    "Status interval (seconds)": "Status interval (seconds)",
+    "Download the Tasker project": "Download the Tasker project"
 }

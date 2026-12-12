@@ -1,0 +1,445 @@
+import { ACTIONS, DeviceManagement } from '@iobroker/dm-utils';
+import type {
+    ActionContext,
+    ConfigItemAny,
+    DeviceLoadContext,
+    DeviceRefresh,
+    InstanceDetails,
+} from '@iobroker/dm-utils';
+import type { Tasker } from './adapter';
+import { directReleaseIndex } from './app-updates';
+import { taskerProjectDownloadUrl, taskerProjectVersion } from './project';
+import { deviceUrl, taskId, taskPrefix, tokenPattern } from './protocol';
+import type { Endpoint } from './protocol';
+
+const tr = (en: string, de: string): { en: string; de: string } => ({ en, de });
+
+const projectReasons = {
+    update: tr('A newer Tasker project is available.', 'Ein neueres Tasker-Projekt ist verfügbar.'),
+    appUpdates: tr(
+        'Reimport to enable app version reporting and update checks. Existing task controls continue to work.',
+        'Für App-Version und Update-Check neu importieren. Die bestehende Task-Steuerung funktioniert weiterhin.',
+    ),
+    handler: tr(
+        'The bundled handler requires a newer project.',
+        'Der mitgelieferte Handler benötigt ein neueres Projekt.',
+    ),
+    protocol: tr(
+        'The installed project uses an older protocol.',
+        'Das installierte Projekt verwendet ein älteres Protokoll.',
+    ),
+    adapter: tr('Update the ioBroker.tasker adapter first.', 'Zuerst den Adapter ioBroker.tasker aktualisieren.'),
+};
+
+export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
+    protected get log(): ioBroker.Logger {
+        const log = super.log;
+        return {
+            ...log,
+            // Form submissions can contain the device token.
+            debug: message => {
+                if (!message.startsWith('DeviceManagement received:')) {
+                    log.debug(message);
+                }
+            },
+        };
+    }
+
+    protected getInstanceInfo(): InstanceDetails {
+        return {
+            apiVersion: 'v3',
+            actions: [
+                {
+                    id: 'newDevice',
+                    title: '',
+                    description: tr('Add Tasker device', 'Tasker-Gerät hinzufügen'),
+                    handler: async ctx => ({
+                        refresh: await this.perform(ctx, async () => {
+                            const result = await this.connectionForm(ctx);
+                            if (result) {
+                                await this.adapter.addDevice(result.endpoint, result.name);
+                            }
+                        }),
+                    }),
+                },
+                {
+                    id: 'checkTaskerAppUpdates',
+                    icon: 'update',
+                    description: tr('Check for Tasker app updates', 'Tasker-App auf Updates prüfen'),
+                    handler: async ctx => ({
+                        refresh: await this.perform(ctx, async () => {
+                            const { version } = await this.adapter.checkTaskerAppUpdates();
+                            await ctx.showMessage(
+                                tr(
+                                    `Latest stable Tasker direct version: ${version}`,
+                                    `Aktuelle stabile Tasker-Direktversion: ${version}`,
+                                ),
+                            );
+                        }),
+                    }),
+                },
+            ],
+        };
+    }
+
+    protected loadDevices(context: DeviceLoadContext<string>): void {
+        const devices = this.adapter.managedDevices;
+        context.setTotalDevices(devices.length);
+        for (const { id, settings, app, address } of devices) {
+            const path = `${this.adapter.namespace}.devices.${id}`;
+            const info = (state: string, label: ioBroker.StringOrTranslated): ConfigItemAny => ({
+                type: 'state',
+                foreign: true,
+                oid: `${path}.info.${state}`,
+                label,
+            });
+            const items: Record<string, ConfigItemAny> = {
+                taskerVersion: info('taskerVersion', tr('Installed Tasker app', 'Installierte Tasker-App')),
+                projectVersion: info('projectVersion', tr('Installed Tasker project', 'Installiertes Tasker-Projekt')),
+                projectLatestVersion: info(
+                    'projectLatestVersion',
+                    tr('Bundled Tasker project', 'Mitgeliefertes Tasker-Projekt'),
+                ),
+                lastError: info('lastError', tr('Device or update error', 'Geräte- oder Updatefehler')),
+                lastCommandError: info(
+                    'lastCommandError',
+                    tr('Last failed command', 'Letzter fehlgeschlagener Befehl'),
+                ),
+            };
+            if (app?.edition === 'direct') {
+                items.taskerLatestVersion = info(
+                    'taskerLatestVersion',
+                    tr('Latest stable direct version', 'Aktuelle stabile Direktversion'),
+                );
+            }
+            const controls: NonNullable<Parameters<typeof context.addDevice>[0]['controls']> = [];
+            if (settings.displayOn && settings.displayOff) {
+                items.display = { type: 'state', foreign: true, oid: `${path}.status.display`, label: 'Display' };
+                if (settings.enabled) {
+                    controls.push({
+                        id: 'display',
+                        type: 'switch',
+                        label: 'Display',
+                        stateId: `${path}.status.display`,
+                        getStateHandler: () => this.controlState(`${path}.status.display`),
+                        handler: async (_id, _control, value) => {
+                            if (typeof value !== 'boolean') {
+                                return { error: { code: 400, message: 'Expected a boolean display command.' } };
+                            }
+                            await this.adapter.setForeignStateAsync(`${path}.control.display`, value, false);
+                            return this.controlState(`${path}.status.display`);
+                        },
+                    });
+                }
+            }
+            if (settings.enabled) {
+                for (const task of settings.tasks) {
+                    const key = taskId(task);
+                    const state = `${path}.tasks.${key}`;
+                    controls.push({
+                        id: key,
+                        type: 'button',
+                        label: task.slice(taskPrefix.length),
+                        getStateHandler: () => this.controlState(state),
+                        handler: async () => {
+                            await this.adapter.setForeignStateAsync(state, true, false);
+                            return this.controlState(state);
+                        },
+                    });
+                }
+            }
+            context.addDevice({
+                id,
+                name: settings.name,
+                identifier: address,
+                enabled: settings.enabled,
+                status: {
+                    connection: {
+                        stateId: `${path}.info.online`,
+                        mapping: { true: 'connected', false: 'disconnected' },
+                    },
+                },
+                update: {
+                    available: { stateId: `${path}.info.updateAvailable` },
+                    version: { stateId: `${path}.info.handlerVersion` },
+                    newVersion: this.adapter.availableHandlerVersion,
+                },
+                customInfo: { id, schema: { type: 'panel', items } },
+                indicators: [
+                    {
+                        id: 'taskerProjectNotice',
+                        value: { stateId: `${path}.info.projectNotice` },
+                        color: 'warning',
+                        icon: 'update',
+                        text: tr('Project', 'Projekt'),
+                        tooltip: tr('Tasker project update information', 'Update-Hinweis zum Tasker-Projekt'),
+                        actionId: 'showTaskerProject',
+                        levels: Object.entries(projectReasons).map(([value, tooltip]) => ({ value, tooltip })),
+                    },
+                    {
+                        id: 'taskerAppUpdateAvailable',
+                        value: { stateId: `${path}.info.taskerUpdateAvailable` },
+                        color: 'warning',
+                        icon: 'update',
+                        tooltip: tr('Tasker app update available', 'Update für die Tasker-App verfügbar'),
+                        ...(app?.edition === 'direct' && { actionId: 'downloadTaskerApp' }),
+                    },
+                ],
+                controls,
+                actions: [
+                    {
+                        id: 'showTaskerProject',
+                        description: tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
+                        handler: (_device, ctx) => this.refresh(ctx, () => this.showProject(ctx, id), 'none'),
+                    },
+                    ...(app?.edition === 'direct'
+                        ? [
+                              {
+                                  id: 'downloadTaskerApp',
+                                  description: tr(
+                                      'Open official Tasker APK download',
+                                      'Offiziellen Tasker-APK-Download öffnen',
+                                  ),
+                                  handler: async (_device: string, ctx: ActionContext) => {
+                                      const release = this.adapter.latestTaskerAppRelease;
+                                      await this.showDownload(
+                                          ctx,
+                                          tr('Tasker direct download', 'Tasker-Direktdownload'),
+                                          release?.url ?? directReleaseIndex,
+                                          release
+                                              ? `Tasker ${release.version} APK`
+                                              : tr('Official release archive', 'Offizielles Versionsarchiv'),
+                                      );
+                                      return { refresh: 'none' as const };
+                                  },
+                              },
+                          ]
+                        : []),
+                    {
+                        id: 'settings',
+                        description: tr('Edit connection', 'Verbindung bearbeiten'),
+                        handler: (_device, ctx) =>
+                            this.refresh(ctx, async () => {
+                                const result = await this.connectionForm(ctx, { name: settings.name, address });
+                                if (result) {
+                                    await this.adapter.editDevice(id, result.endpoint, result.name);
+                                }
+                            }),
+                    },
+                    {
+                        id: 'testConnection',
+                        title: tr('Test connection', 'Verbindung testen'),
+                        description: tr('Test connection', 'Verbindung testen'),
+                        handler: (_device, ctx) =>
+                            this.refresh(ctx, async () => {
+                                const version = await this.adapter.testDevice(id);
+                                await ctx.showMessage(version ? `Tasker ✓ · Handler ${version}` : 'Tasker ✓');
+                            }),
+                    },
+                    {
+                        id: 'tasks',
+                        title: tr('Load tasks', 'Tasks laden'),
+                        description: tr(
+                            'Select approved tasks and display actions',
+                            'Freigegebene Tasks und Display-Aktionen auswählen',
+                        ),
+                        handler: (_device, ctx) => this.refresh(ctx, () => this.taskForm(ctx, id, settings)),
+                    },
+                    {
+                        id: ACTIONS.ENABLE_DISABLE,
+                        description: tr('Enable or disable device', 'Gerät aktivieren oder deaktivieren'),
+                        handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.toggleDevice(id)),
+                    },
+                    {
+                        id: 'update',
+                        description: tr('Retry handler update', 'Handler-Update erneut versuchen'),
+                        handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.retryUpdate(id)),
+                    },
+                    {
+                        id: 'delete',
+                        description: tr('Remove device', 'Gerät entfernen'),
+                        handler: async (_device, ctx) => {
+                            if (
+                                !(await ctx.showConfirmation(
+                                    tr(
+                                        `Remove ${settings.name} and its data points?`,
+                                        `${settings.name} und seine Datenpunkte entfernen?`,
+                                    ),
+                                ))
+                            ) {
+                                return { refresh: 'none' };
+                            }
+                            return (await this.perform(ctx, () => this.adapter.removeDevice(id)))
+                                ? { delete: id }
+                                : { refresh: 'none' };
+                        },
+                    },
+                ],
+            });
+        }
+    }
+
+    private async controlState(id: string): Promise<ioBroker.State> {
+        return (
+            (await this.adapter.getForeignStateAsync(id)) ?? {
+                val: null,
+                ack: true,
+                ts: Date.now(),
+                lc: Date.now(),
+                from: `system.adapter.${this.adapter.namespace}`,
+            }
+        );
+    }
+
+    private async connectionForm(
+        ctx: ActionContext,
+        previous?: { name: string; address: string },
+    ): Promise<{ name: string; endpoint: Endpoint } | undefined> {
+        const separator = previous?.address.lastIndexOf(':') ?? -1;
+        const data = await ctx.showForm(
+            {
+                type: 'panel',
+                items: {
+                    name: { type: 'text', label: tr('Device name', 'Gerätename') },
+                    host: { type: 'text', label: tr('Hostname or IP address', 'Hostname oder IP-Adresse') },
+                    port: { type: 'number', min: 1, max: 65535, label: 'Port' },
+                    token: {
+                        type: 'password',
+                        label: previous ? tr('New token (optional)', 'Neuer Token (optional)') : 'Token',
+                    },
+                },
+            },
+            {
+                title: previous
+                    ? tr('Edit Tasker device', 'Tasker-Gerät bearbeiten')
+                    : tr('Add Tasker device', 'Tasker-Gerät hinzufügen'),
+                data: {
+                    name: previous?.name ?? '',
+                    host: previous?.address.slice(0, separator) ?? '',
+                    port: previous ? Number(previous.address.slice(separator + 1)) : 1821,
+                    token: '',
+                },
+            },
+        );
+        if (!data) {
+            return;
+        }
+        const host = String(data.host ?? '').trim();
+        const port = Number(data.port);
+        const token = String(data.token ?? '').trim();
+        deviceUrl(host, port);
+        if ((!previous || token) && !tokenPattern.test(token)) {
+            throw new Error('Enter the 64-character token from Tasker.');
+        }
+        return { name: String(data.name ?? '').trim() || host, endpoint: { host, port, token } };
+    }
+
+    private async taskForm(
+        ctx: ActionContext,
+        id: string,
+        settings: { tasks: string[]; displayOn: string; displayOff: string },
+    ): Promise<void> {
+        const tasks = await this.adapter.listTasks(id);
+        const options = [
+            { label: tr('None', 'Keiner'), value: '' },
+            ...tasks.map(task => ({ label: task, value: task })),
+        ];
+        const items: Record<string, ConfigItemAny> = {
+            note: {
+                type: 'staticText',
+                text: tr(
+                    'Only tasks with the ioBroker: prefix are listed.',
+                    'Zur Auswahl stehen Tasks mit dem Namenspräfix ioBroker: …',
+                ),
+            },
+            displayOn: { type: 'select', options, label: tr('Task for display on', 'Task für Display an') },
+            displayOff: { type: 'select', options, label: tr('Task for display off', 'Task für Display aus') },
+        };
+        const selection: Record<string, string | boolean> = {
+            displayOn: tasks.includes(settings.displayOn) ? settings.displayOn : '',
+            displayOff: tasks.includes(settings.displayOff) ? settings.displayOff : '',
+        };
+        for (const name of tasks) {
+            const key = `task_${taskId(name)}`;
+            items[key] = { type: 'checkbox', label: name, newLine: true };
+            selection[key] = settings.tasks.includes(name);
+        }
+        const data = await ctx.showForm(
+            { type: 'panel', items },
+            { data: selection, title: tr('Configure tasks', 'Tasks konfigurieren') },
+        );
+        if (data) {
+            await this.adapter.configureTasks(
+                id,
+                tasks.filter(name => data[`task_${taskId(name)}`] === true),
+                String(data.displayOn ?? ''),
+                String(data.displayOff ?? ''),
+            );
+        }
+    }
+
+    private async showProject(ctx: ActionContext, id: string): Promise<void> {
+        const project = this.adapter.getProjectStatus(id);
+        if (!project?.notice || project.notice === 'adapter') {
+            await ctx.showMessage(
+                project?.notice === 'adapter'
+                    ? projectReasons.adapter
+                    : project
+                      ? tr('The project is current.', 'Das Tasker-Projekt ist aktuell.')
+                      : tr(
+                            'Waiting for the device to report its project version.',
+                            'Das Gerät muss seine Projektversion noch melden.',
+                        ),
+            );
+            return;
+        }
+        const reason = projectReasons[project.notice];
+        await this.showDownload(
+            ctx,
+            tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
+            taskerProjectDownloadUrl,
+            `Tasker.prj.xml · v${taskerProjectVersion}`,
+            tr(
+                `Installed project v${project.version}, bundled v${taskerProjectVersion}. ${reason.en} Import the XML and replace the ioBroker project.`,
+                `Installiertes Projekt v${project.version}, mitgeliefert v${taskerProjectVersion}. ${reason.de} Die XML-Datei importieren und das ioBroker-Projekt ersetzen.`,
+            ),
+        );
+    }
+
+    private async showDownload(
+        ctx: ActionContext,
+        title: ioBroker.StringOrTranslated,
+        href: string,
+        label: ioBroker.StringOrTranslated,
+        reason?: ioBroker.StringOrTranslated,
+    ): Promise<void> {
+        await ctx.showForm(
+            {
+                type: 'panel',
+                items: {
+                    ...(reason && { reason: { type: 'staticText', text: reason } }),
+                    download: { type: 'staticLink', href, label } as unknown as ConfigItemAny,
+                },
+            },
+            { title, buttons: ['close'] },
+        );
+    }
+
+    private async perform(ctx: ActionContext, action: () => Promise<void>): Promise<boolean> {
+        try {
+            await action();
+            return true;
+        } catch (error) {
+            await ctx.showMessage(error instanceof Error ? error.message : String(error));
+            return false;
+        }
+    }
+
+    private async refresh(
+        ctx: ActionContext,
+        action: () => Promise<void>,
+        refresh: DeviceRefresh = 'devices',
+    ): Promise<{ refresh: DeviceRefresh }> {
+        return { refresh: (await this.perform(ctx, action)) ? refresh : 'none' };
+    }
+}

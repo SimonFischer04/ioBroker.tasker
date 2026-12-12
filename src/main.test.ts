@@ -1,24 +1,157 @@
-/**
- * This is a dummy TypeScript test file using chai and mocha
- *
- * It's automatically excluded from npm and its build output is excluded from both git and npm.
- * It is advised to test all your modules with accompanying *.test.ts-files
- */
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { hasNewerTaskerApp, parseDirectReleases } from './lib/app-updates';
+import { getAdapterHelp } from './lib/help';
+import { needsProjectReimport, projectNotice, taskerProjectVersion } from './lib/project';
+import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
 
-import { expect } from 'chai';
-// import { functionToTest } from "./moduleToTest";
+const directory = join(__dirname, '..', 'tasker');
+const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
+const handler = readFileSync(join(directory, 'handler.js'), 'utf8');
+const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
+const token = 'ab'.repeat(32);
 
-describe('module to test => function to test', () => {
-    // initializing logic
-    const expected = 5;
-
-    it(`should return ${expected}`, () => {
-        const result = 5;
-        // assign result a value from functionToTest
-        expect(result).to.equal(expected);
-        // or using the should() syntax
-        result.should.equal(expected);
+describe('Phone requests', () => {
+    it('passes an authenticated operation to the loader', () => {
+        const input = JSON.stringify({ op: 'hello' });
+        const context = {
+            global: () => token,
+            http_request_body: input,
+            http_request_headers: [`Authorization: Bearer ${token}`],
+        };
+        runInNewContext(authorize, context);
+        assert.equal(Reflect.get(context, 'bridge_route'), 'prepare');
+        assert.equal(Reflect.get(context, 'bridge_request'), input);
     });
-    // ... more tests => it
+
+    it('rejects invalid credentials and duplicate authorization', () => {
+        for (const headers of [
+            undefined,
+            ['Authorization: Bearer wrong'],
+            Array(2).fill(`Authorization: Bearer ${token}`),
+        ]) {
+            const context = {
+                global: () => token,
+                http_request_body: JSON.stringify({ op: 'update' }),
+                http_request_headers: headers,
+            };
+            runInNewContext(authorize, context);
+            assert.equal(Reflect.get(context, 'bridge_route'), 'respond');
+            assert.equal(Reflect.get(context, 'bridge_status'), '401');
+        }
+    });
+
+    it('reports the display and schedules only approved, present tasks', () => {
+        for (const [request, status, expectedTask] of [
+            [{ op: 'status' }, '200', ''],
+            [{ op: 'run', task: 'ioBroker: Night mode' }, '200', 'ioBroker: Night mode'],
+            [{ op: 'run', task: 'Private task' }, '404', ''],
+            [{ op: 'run', task: 'ioBroker: Missing' }, '404', ''],
+        ] as const) {
+            const context = {
+                handler_mode: 'execute',
+                bridge_request: JSON.stringify(request),
+                global: () => 'on',
+                bridge_tasks: ['ioBroker: Night mode', 'Private task'],
+            };
+            runInNewContext(handler, context);
+            assert.equal(Reflect.get(context, 'handler_ready'), '1');
+            assert.equal(Reflect.get(context, 'handler_status'), status);
+            assert.equal(Reflect.get(context, 'handler_task'), expectedTask);
+            if (request.op === 'status') {
+                assert.equal(JSON.parse(Reflect.get(context, 'handler_body')).display, true);
+            }
+        }
+    });
+
+    it('does not execute a task during the self-test', () => {
+        const context = { handler_mode: 'selfTest', global: () => 'on' };
+        runInNewContext(handler, context);
+        assert.equal(Reflect.get(context, 'handler_ready'), '1');
+        assert.equal(Reflect.get(context, 'handler_task'), '');
+    });
+
+    it('uses the Tasker error variable in the reply after running a task', () => {
+        for (const err of [undefined, '%err', '1']) {
+            const context = { bridge_status: '200', bridge_body: '{"ok":true}', err };
+            runInNewContext(reply, context);
+            assert.equal(context.bridge_status, err === '1' ? '500' : '200');
+            assert.equal(JSON.parse(context.bridge_body).ok, err !== '1');
+        }
+    });
 });
-// ... more test suites => describe
+
+describe('Tasker releases', () => {
+    it('loads the signed package and rejects any modified signature or script', () => {
+        const release = loadRelease(directory);
+        assert.equal(Buffer.from(release.script, 'base64').toString('utf8'), handler);
+        const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tasker-signature-'));
+        try {
+            copyFileSync(join(directory, 'release-public.pem'), join(temporaryDirectory, 'release-public.pem'));
+            for (const change of [{ signature: 'YQ==' }, { script: 'YQ==' }]) {
+                writeFileSync(
+                    join(temporaryDirectory, 'handler-release.json'),
+                    JSON.stringify({ ...release, ...change }),
+                );
+                assert.throws(() => loadRelease(temporaryDirectory), /Invalid Tasker handler/);
+            }
+        } finally {
+            rmSync(temporaryDirectory, { recursive: true, force: true });
+        }
+    });
+
+    it('requires a new import when a future handler needs a newer project', () => {
+        const release = loadRelease(directory);
+        const nextProject = taskerProjectVersion + 1;
+        const nextRelease = { ...release, version: release.version + 1, minProjectVersion: nextProject };
+        const previous: Hello = {
+            deviceId: '5861dc5a-30d6-4df1-b90d-524102feb258',
+            protocolVersion: 1,
+            projectVersion: taskerProjectVersion,
+            handlerVersion: release.version,
+            highestHandlerVersion: release.version,
+        };
+        assert.equal(projectNotice(previous, release), '');
+        assert.equal(projectNotice(previous, nextRelease), 'handler');
+        assert(needsProjectReimport(projectNotice(previous, nextRelease)));
+        assert.equal(projectNotice({ ...previous, projectVersion: nextProject }, nextRelease), '');
+        assert.equal(projectNotice({ ...previous, protocolVersion: 2 }, release), 'adapter');
+    });
+
+    it('picks the newest stable APK from the official archive only', () => {
+        assert.deepEqual(
+            parseDirectReleases(`
+            <a href="Tasker.6.10.2.apk">Stable</a>
+            <a href="Tasker.6.9.99.apk">Older</a>
+            <a href="Tasker.6.11.0-rc.apk">Release candidate</a>
+            <a href="https://example.test/Tasker.99.0.0.apk">Unrelated site</a>
+        `),
+            {
+                version: '6.10.2',
+                url: 'https://tasker.joaoapps.com/releases/direct/Tasker.6.10.2.apk',
+            },
+        );
+        assert(hasNewerTaskerApp('6.10.2-beta', '6.10.2'));
+        assert(!hasNewerTaskerApp('6.11.0-rc', '6.10.2'));
+    });
+});
+
+describe('Adapter interfaces', () => {
+    it('accepts hostnames and IPv6 and rejects URLs and invalid ports', () => {
+        assert.equal(deviceUrl('tasker.lan', 1821), 'http://tasker.lan:1821/iobroker');
+        assert.equal(deviceUrl('fd00::7', 1821), 'http://[fd00::7]:1821/iobroker');
+        assert.throws(() => deviceUrl('http://tasker.lan', 1821), /hostname/);
+        assert.throws(() => deviceUrl('tasker.lan', 65536), /port/);
+    });
+
+    it('advertises read-only help for the requested instance', () => {
+        const response = getAdapterHelp('tasker.4', 42);
+        assert.deepEqual(response.commands, [{ command: 'help', write: false }]);
+        assert.match(response.help, /tasker\.4\.devices\.<deviceId>/);
+        assert.match(response.help, /42 seconds/);
+        assert.doesNotMatch(response.help, /tasker\.0/);
+    });
+});

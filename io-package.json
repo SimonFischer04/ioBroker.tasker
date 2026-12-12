@@ -20,28 +20,28 @@
         "titleLang": {
             "en": "Tasker",
             "de": "Tasker",
-            "ru": "Таскер",
+            "ru": "Tasker",
             "pt": "Tasker",
             "nl": "Tasker",
-            "fr": "Tâcheur",
+            "fr": "Tasker",
             "it": "Tasker",
             "es": "Tasker",
-            "pl": "Zadanie",
+            "pl": "Tasker",
             "uk": "Tasker",
-            "zh-cn": "塔斯克"
+            "zh-cn": "Tasker"
         },
         "desc": {
-            "en": "tasker",
-            "de": "Tasker",
-            "ru": "надсмотрщик",
-            "pt": "tarefador",
-            "nl": "taaker",
-            "fr": "tâcheur",
-            "it": "tasker",
-            "es": "tarea",
-            "pl": "zadanie",
-            "uk": "виконавець завдань",
-            "zh-cn": "任务执行者"
+            "en": "Manage Android devices with Tasker over local HTTP",
+            "de": "Android-Geräte über Tasker und lokales HTTP verwalten",
+            "ru": "Управление устройствами Android через Tasker по локальному HTTP",
+            "pt": "Gerenciar dispositivos Android com Tasker via HTTP local",
+            "nl": "Android-apparaten beheren met Tasker via lokaal HTTP",
+            "fr": "Gérer les appareils Android avec Tasker via HTTP local",
+            "it": "Gestire dispositivi Android con Tasker tramite HTTP locale",
+            "es": "Gestionar dispositivos Android con Tasker mediante HTTP local",
+            "pl": "Zarządzanie urządzeniami z Androidem przez Tasker i lokalne HTTP",
+            "uk": "Керування пристроями Android через Tasker і локальний HTTP",
+            "zh-cn": "通过本地 HTTP 使用 Tasker 管理 Android 设备"
         },
         "authors": ["SimonFischer04 <simi.fischa@gmail.com>"],
         "keywords": ["tasker"],
@@ -59,6 +59,7 @@
         "mode": "daemon",
         "type": "iot-systems",
         "compact": true,
+        "nogit": true,
         "connectionType": "local",
         "dataSource": "poll",
         "adminUI": {
@@ -71,13 +72,17 @@
         ],
         "globalDependencies": [
             {
-                "admin": ">=7.0.23"
+                "admin": ">=7.8.20"
             }
-        ]
+        ],
+        "supportedMessages": {
+            "deviceManager": true,
+            "help": true
+        },
+        "messagebox": true
     },
     "native": {
-        "option1": true,
-        "option2": "42"
+        "pollInterval": 30
     },
     "objects": [],
     "instanceObjects": [
@@ -98,7 +103,8 @@
                 "type": "boolean",
                 "read": true,
                 "write": false,
-                "def": false
+                "def": false,
+                "desc": "True when at least one enabled Tasker device is reachable."
             },
             "native": {}
         }

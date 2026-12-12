@@ -1,5 +1,6 @@
 {
-    "tasker adapter settings": "Impostazioni dell'adattatore per tasker",
-    "option1": "opzione1",
-    "option2": "opzione2"
+    "Devices": "Dispositivi",
+    "Settings": "Impostazioni",
+    "Status interval (seconds)": "Intervallo di aggiornamento dello stato (secondi)",
+    "Download the Tasker project": "Scarica il progetto Tasker"
 }

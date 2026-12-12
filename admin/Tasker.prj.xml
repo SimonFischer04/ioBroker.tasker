@@ -1,0 +1,659 @@
+<TaskerData sr="" dvi="1" tv="6.6.18">
+  <Profile sr="prof9010" ve="2">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><flags>8</flags><id>9010</id><mid0>9001</mid0><nme>ioBroker HTTP</nme><pri>50</pri>
+    <Event sr="con0" ve="2"><code>2089</code><pri>0</pri><Bundle sr="arg0"><Vals sr="val"><net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr="" /&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES><net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type></Vals></Bundle><Int sr="arg1" val="1821"/><Str sr="arg2" ve="3">POST</Str><Str sr="arg3" ve="3">/iobroker</Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="45"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str></Event>
+  </Profile>
+  <Project sr="proj0" ve="2">
+    <cdate>1795910400000</cdate><name>ioBroker</name><pids>9010</pids><tids>9001,9002</tids>
+  </Project>
+  <Task sr="task9001">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9001</id><nme>ioBroker Dispatch</nme><pri>50</pri><rty>2</rty>
+    <Action sr="act0" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
+/* global http_request_body, http_request_headers */
+var bridge_route = 'respond';
+var bridge_status = '500';
+var bridge_body = '{"ok":false,"error":"Tasker bridge did not respond"}';
+var bridge_request = '';
+var bridge_file = '';
+var handler_mode = '';
+var handler_ready = '0';
+var handler_status = '500';
+var handler_body = '';
+var handler_task = '';
+var bridge_run = '0';
+
+function rejectRequest(status, error) {
+    bridge_status = String(status);
+    bridge_body = JSON.stringify({ ok: false, error });
+}
+
+function authorized(token) {
+    var headers =
+        typeof http_request_headers !== 'undefined' &amp;&amp; Array.isArray(http_request_headers) ? http_request_headers : [];
+    var match;
+    for (var i = 0; i &lt; headers.length; i++) {
+        var item = /^\s*authorization\s*:\s*bearer\s+([0-9a-f]{64})\s*$/i.exec(String(headers[i]));
+        if (!item) {
+            continue;
+        }
+        if (match) {
+            return false;
+        }
+        match = item[1];
+    }
+    if (!match) {
+        return false;
+    }
+    var difference = 0;
+    for (var position = 0; position &lt; token.length; position++) {
+        difference |= token.charCodeAt(position) ^ match.charCodeAt(position);
+    }
+    return difference === 0;
+}
+
+function readRequest() {
+    var token = String(global('IoBrokerToken') || '');
+    if (!/^[0-9a-f]{64}$/.test(token)) {
+        rejectRequest(503, 'Run ioBroker Setup in Tasker first.');
+        return;
+    }
+    if (!authorized(token)) {
+        rejectRequest(401, 'Unauthorized.');
+        return;
+    }
+    var raw = typeof http_request_body === 'string' ? http_request_body : '';
+    if (raw.length &gt; 100_000) {
+        rejectRequest(413, 'Request is too large.');
+        return;
+    }
+    try {
+        var request = JSON.parse(raw);
+        if (!request || !['hello', 'update', 'listTasks', 'status', 'run'].includes(request.op)) {
+            rejectRequest(400, 'Unknown operation.');
+            return;
+        }
+        bridge_request = raw;
+        bridge_route = 'prepare';
+    } catch {
+        rejectRequest(400, 'Invalid JSON request.');
+    }
+}
+
+readRequest();</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act1" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_route</lhs><op>0</op><rhs>prepare</rhs></Condition></ConditionList></Action>
+    <Action sr="act2" ve="7"><code>474</code><Str sr="arg0" ve="3">import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.util.AtomicFile;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
+import org.json.JSONObject;
+
+int project = 1;
+byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
+File files = context.getFilesDir();
+AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
+
+JSONObject storedHandler() throws Exception {
+    try {
+        return new JSONObject(new String(handlerStore.readFully(), StandardCharsets.UTF_8));
+    } catch (FileNotFoundException absent) {
+        return new JSONObject();
+    }
+}
+
+void writeStore(JSONObject value) throws Exception {
+    FileOutputStream out = handlerStore.startWrite();
+    try {
+        out.write(value.toString().getBytes(StandardCharsets.UTF_8));
+        handlerStore.finishWrite(out);
+    } catch (Exception error) {
+        handlerStore.failWrite(out);
+        throw error;
+    }
+}
+
+String hex(byte[] bytes) {
+    StringBuilder result = new StringBuilder(bytes.length * 2);
+    for (int i = 0; i &lt; bytes.length; i++) {
+        int value = bytes[i] &amp; 255;
+        result.append(Character.forDigit(value &gt;&gt;&gt; 4, 16));
+        result.append(Character.forDigit(value &amp; 15, 16));
+    }
+    return result.toString();
+}
+
+JSONObject verifiedPackage(JSONObject body) throws Exception {
+    String manifest = body.getString("manifest");
+    String encoded = body.getString("script");
+    String encodedSignature = body.getString("signature");
+    if (manifest.length() &gt; 1024 || encoded.length() &gt; 88000 || encodedSignature.length() &gt; 2048) {
+        throw new IllegalArgumentException("Invalid package size");
+    }
+    byte[] script = Base64.decode(encoded, Base64.NO_WRAP);
+    JSONObject meta = new JSONObject(manifest);
+    int revision = meta.getInt("version");
+    int minProject = meta.getInt("minProjectVersion");
+    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; project
+            || script.length &lt; 1 || script.length &gt; 65536 || meta.getInt("size") != script.length
+            || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
+        throw new IllegalArgumentException("Invalid handler manifest");
+    }
+    Signature verifier = Signature.getInstance("SHA256withRSA");
+    verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(keyBytes)));
+    verifier.update(manifest.getBytes(StandardCharsets.UTF_8));
+    if (!verifier.verify(Base64.decode(encodedSignature, Base64.NO_WRAP))) {
+        throw new IllegalArgumentException("Invalid handler signature");
+    }
+    return new JSONObject().put("version", revision).put("manifest", manifest)
+        .put("signature", encodedSignature).put("script", encoded);
+}
+
+File stageScript(JSONObject release) throws Exception {
+    File target = File.createTempFile("iobroker-handler-", ".js", files);
+    FileOutputStream output = null;
+    try {
+        output = new FileOutputStream(target);
+        output.write(Base64.decode(release.getString("script"), Base64.NO_WRAP));
+        output.close();
+        return target;
+    } catch (Exception error) {
+        if (output != null) {
+            output.close();
+        }
+        target.delete();
+        throw error;
+    }
+}
+
+void respond(int code, JSONObject payload) {
+    tasker.setVariable("bridge_status", Integer.toString(code));
+    tasker.setVariable("bridge_body", payload.toString());
+}
+
+void reject(int code, String message) throws Exception {
+    respond(code, new JSONObject().put("ok", false).put("error", message));
+}
+
+JSONObject taskerApp() throws Exception {
+    PackageManager packages = context.getPackageManager();
+    String packageName = context.getPackageName();
+    PackageInfo info = packages.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS);
+    // The official direct build requests APK installation. The Play build omits it.
+    String edition = "unknown";
+    if (info.requestedPermissions != null
+            &amp;&amp; Arrays.asList(info.requestedPermissions).contains("android.permission.REQUEST_INSTALL_PACKAGES")) {
+        edition = "direct";
+    } else if ("com.android.vending".equals(packages.getInstallerPackageName(packageName))
+            || info.applicationInfo.targetSdkVersion &gt;= 33) {
+        edition = "play";
+    }
+    return new JSONObject().put("version", info.versionName).put("edition", edition);
+}
+
+void prepareRequest() throws Exception {
+    JSONObject request = new JSONObject(tasker.getVariable("bridge_request"));
+    String operation = request.getString("op");
+    JSONObject storage;
+    synchronized (context.getApplicationContext()) {
+        storage = storedHandler();
+    }
+    JSONObject active = storage.optJSONObject("active");
+    if ("hello".equals(operation)) {
+        String id = tasker.getVariable("IoBrokerDeviceId");
+        if (id == null || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            reject(503, "Run ioBroker Setup in Tasker first.");
+            return;
+        }
+        int handlerVersion = active == null ? 0 : active.getInt("version");
+        JSONObject hello = new JSONObject().put("ok", true).put("deviceId", id)
+            .put("protocolVersion", 1).put("projectVersion", project)
+            .put("handlerVersion", handlerVersion)
+            .put("highestHandlerVersion", storage.optInt("highest", handlerVersion));
+        try {
+            hello.put("taskerApp", taskerApp());
+        } catch (Exception unavailableAppMetadata) {
+            // Keep the bridge available if Tasker cannot determine its app metadata.
+        }
+        respond(200, hello);
+        return;
+    }
+    if ("update".equals(operation)) {
+        JSONObject candidate;
+        try {
+            candidate = verifiedPackage(request);
+        } catch (Exception invalidPackage) {
+            reject(422, "Invalid or incompatible signed handler.");
+            return;
+        }
+        int revision = candidate.getInt("version");
+        if (active != null &amp;&amp; active.getString("manifest").equals(candidate.getString("manifest"))) {
+            respond(200, new JSONObject().put("ok", true));
+            return;
+        }
+        if (revision &lt;= storage.optInt("highest", 0)) {
+            reject(409, "Increase the handler version before installing again.");
+            return;
+        }
+        tasker.setVariable("handler_mode", "selfTest");
+        tasker.setVariable("bridge_file", stageScript(candidate).getAbsolutePath());
+        tasker.setVariable("bridge_route", "selfTest");
+        return;
+    }
+    if (active == null) {
+        reject(503, "No Tasker handler is installed.");
+        return;
+    }
+    tasker.setVariable("handler_mode", "execute");
+    tasker.setVariable("bridge_active_version", Integer.toString(active.getInt("version")));
+    tasker.setVariable("bridge_file", stageScript(active).getAbsolutePath());
+    tasker.setVariable("bridge_route", "execute");
+}
+
+tasker.setVariable("bridge_route", "respond");
+try {
+    prepareRequest();
+} catch (Exception unavailableStorage) {
+    reject(503, "Could not read or stage the Tasker handler.");
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="0"/></Action>
+    <Action sr="act3" ve="7"><code>38</code></Action>
+    <Action sr="act4" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_route</lhs><op>0</op><rhs>selfTest</rhs></Condition></ConditionList></Action>
+    <Action sr="act5" ve="7"><code>131</code><se>false</se><Str sr="arg0" ve="3">%bridge_file</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act6" ve="7"><code>474</code><Str sr="arg0" ve="3">import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.util.AtomicFile;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
+import org.json.JSONObject;
+
+int project = 1;
+byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
+File files = context.getFilesDir();
+AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
+
+JSONObject storedHandler() throws Exception {
+    try {
+        return new JSONObject(new String(handlerStore.readFully(), StandardCharsets.UTF_8));
+    } catch (FileNotFoundException absent) {
+        return new JSONObject();
+    }
+}
+
+void writeStore(JSONObject value) throws Exception {
+    FileOutputStream out = handlerStore.startWrite();
+    try {
+        out.write(value.toString().getBytes(StandardCharsets.UTF_8));
+        handlerStore.finishWrite(out);
+    } catch (Exception error) {
+        handlerStore.failWrite(out);
+        throw error;
+    }
+}
+
+String hex(byte[] bytes) {
+    StringBuilder result = new StringBuilder(bytes.length * 2);
+    for (int i = 0; i &lt; bytes.length; i++) {
+        int value = bytes[i] &amp; 255;
+        result.append(Character.forDigit(value &gt;&gt;&gt; 4, 16));
+        result.append(Character.forDigit(value &amp; 15, 16));
+    }
+    return result.toString();
+}
+
+JSONObject verifiedPackage(JSONObject body) throws Exception {
+    String manifest = body.getString("manifest");
+    String encoded = body.getString("script");
+    String encodedSignature = body.getString("signature");
+    if (manifest.length() &gt; 1024 || encoded.length() &gt; 88000 || encodedSignature.length() &gt; 2048) {
+        throw new IllegalArgumentException("Invalid package size");
+    }
+    byte[] script = Base64.decode(encoded, Base64.NO_WRAP);
+    JSONObject meta = new JSONObject(manifest);
+    int revision = meta.getInt("version");
+    int minProject = meta.getInt("minProjectVersion");
+    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; project
+            || script.length &lt; 1 || script.length &gt; 65536 || meta.getInt("size") != script.length
+            || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
+        throw new IllegalArgumentException("Invalid handler manifest");
+    }
+    Signature verifier = Signature.getInstance("SHA256withRSA");
+    verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(keyBytes)));
+    verifier.update(manifest.getBytes(StandardCharsets.UTF_8));
+    if (!verifier.verify(Base64.decode(encodedSignature, Base64.NO_WRAP))) {
+        throw new IllegalArgumentException("Invalid handler signature");
+    }
+    return new JSONObject().put("version", revision).put("manifest", manifest)
+        .put("signature", encodedSignature).put("script", encoded);
+}
+
+File stageScript(JSONObject release) throws Exception {
+    File target = File.createTempFile("iobroker-handler-", ".js", files);
+    FileOutputStream output = null;
+    try {
+        output = new FileOutputStream(target);
+        output.write(Base64.decode(release.getString("script"), Base64.NO_WRAP));
+        output.close();
+        return target;
+    } catch (Exception error) {
+        if (output != null) {
+            output.close();
+        }
+        target.delete();
+        throw error;
+    }
+}
+
+void respond(int code, JSONObject payload) {
+    tasker.setVariable("bridge_status", Integer.toString(code));
+    tasker.setVariable("bridge_body", payload.toString());
+}
+
+void reject(int code, String message) throws Exception {
+    respond(code, new JSONObject().put("ok", false).put("error", message));
+}
+
+void completeRequest() throws Exception {
+    boolean ready = "1".equals(tasker.getVariable("handler_ready"));
+    JSONObject request = new JSONObject(tasker.getVariable("bridge_request"));
+    if ("update".equals(request.getString("op"))) {
+        if (!ready) {
+            reject(422, "The candidate handler failed its self-test.");
+            return;
+        }
+        JSONObject candidate = verifiedPackage(request);
+        synchronized (context.getApplicationContext()) {
+            JSONObject storage = storedHandler();
+            JSONObject active = storage.optJSONObject("active");
+            int revision = candidate.getInt("version");
+            if (active != null &amp;&amp; active.getString("manifest").equals(candidate.getString("manifest"))) {
+                respond(200, new JSONObject().put("ok", true));
+                return;
+            }
+            if (revision &lt;= storage.optInt("highest", 0)) {
+                reject(409, "The handler version is no longer newer.");
+                return;
+            }
+            JSONObject next = new JSONObject().put("active", candidate).put("highest", revision);
+            if (active != null) {
+                next.put("previous", active);
+            }
+            writeStore(next);
+        }
+        respond(200, new JSONObject().put("ok", true));
+        return;
+    }
+    if (!ready) {
+        synchronized (context.getApplicationContext()) {
+            JSONObject storage = storedHandler();
+            JSONObject active = storage.optJSONObject("active");
+            JSONObject previous = storage.optJSONObject("previous");
+            if (active != null &amp;&amp; Integer.toString(active.getInt("version")).equals(tasker.getVariable("bridge_active_version"))) {
+                storage.remove("previous");
+                if (previous == null) {
+                    storage.remove("active");
+                } else {
+                    storage.put("active", previous);
+                }
+                writeStore(storage);
+            }
+        }
+        reject(503, "The active handler failed to execute.");
+        return;
+    }
+    int status = Integer.parseInt(tasker.getVariable("handler_status"));
+    JSONObject body = new JSONObject(tasker.getVariable("handler_body"));
+    respond(status, body);
+    String task = tasker.getVariable("handler_task");
+    if ("run".equals(request.getString("op")) &amp;&amp; status == 200 &amp;&amp; body.optBoolean("ok")
+            &amp;&amp; task != null &amp;&amp; task.equals(request.optString("task")) &amp;&amp; task.startsWith("ioBroker: ")) {
+        tasker.setVariable("bridge_run", "1");
+    }
+}
+
+try {
+    completeRequest();
+} catch (Exception unavailableStorage) {
+    reject(503, "Could not complete the Tasker handler operation.");
+} finally {
+    String path = tasker.getVariable("bridge_file");
+    if (path != null &amp;&amp; path.startsWith(files.getAbsolutePath() + "/iobroker-handler-")) {
+        new File(path).delete();
+    }
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="0"/></Action>
+    <Action sr="act7" ve="7"><code>38</code></Action>
+    <Action sr="act8" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_route</lhs><op>0</op><rhs>execute</rhs></Condition></ConditionList></Action>
+    <Action sr="act9" ve="7"><code>347</code><se>false</se><Int sr="arg0" val="7"/><Str sr="arg1" ve="3"></Str><Str sr="arg2" ve="3">%bridge_tasks</Str></Action>
+    <Action sr="act10" ve="7"><code>131</code><se>false</se><Str sr="arg0" ve="3">%bridge_file</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act11" ve="7"><code>474</code><Str sr="arg0" ve="3">import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.util.AtomicFile;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
+import org.json.JSONObject;
+
+int project = 1;
+byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
+File files = context.getFilesDir();
+AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
+
+JSONObject storedHandler() throws Exception {
+    try {
+        return new JSONObject(new String(handlerStore.readFully(), StandardCharsets.UTF_8));
+    } catch (FileNotFoundException absent) {
+        return new JSONObject();
+    }
+}
+
+void writeStore(JSONObject value) throws Exception {
+    FileOutputStream out = handlerStore.startWrite();
+    try {
+        out.write(value.toString().getBytes(StandardCharsets.UTF_8));
+        handlerStore.finishWrite(out);
+    } catch (Exception error) {
+        handlerStore.failWrite(out);
+        throw error;
+    }
+}
+
+String hex(byte[] bytes) {
+    StringBuilder result = new StringBuilder(bytes.length * 2);
+    for (int i = 0; i &lt; bytes.length; i++) {
+        int value = bytes[i] &amp; 255;
+        result.append(Character.forDigit(value &gt;&gt;&gt; 4, 16));
+        result.append(Character.forDigit(value &amp; 15, 16));
+    }
+    return result.toString();
+}
+
+JSONObject verifiedPackage(JSONObject body) throws Exception {
+    String manifest = body.getString("manifest");
+    String encoded = body.getString("script");
+    String encodedSignature = body.getString("signature");
+    if (manifest.length() &gt; 1024 || encoded.length() &gt; 88000 || encodedSignature.length() &gt; 2048) {
+        throw new IllegalArgumentException("Invalid package size");
+    }
+    byte[] script = Base64.decode(encoded, Base64.NO_WRAP);
+    JSONObject meta = new JSONObject(manifest);
+    int revision = meta.getInt("version");
+    int minProject = meta.getInt("minProjectVersion");
+    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; project
+            || script.length &lt; 1 || script.length &gt; 65536 || meta.getInt("size") != script.length
+            || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
+        throw new IllegalArgumentException("Invalid handler manifest");
+    }
+    Signature verifier = Signature.getInstance("SHA256withRSA");
+    verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(keyBytes)));
+    verifier.update(manifest.getBytes(StandardCharsets.UTF_8));
+    if (!verifier.verify(Base64.decode(encodedSignature, Base64.NO_WRAP))) {
+        throw new IllegalArgumentException("Invalid handler signature");
+    }
+    return new JSONObject().put("version", revision).put("manifest", manifest)
+        .put("signature", encodedSignature).put("script", encoded);
+}
+
+File stageScript(JSONObject release) throws Exception {
+    File target = File.createTempFile("iobroker-handler-", ".js", files);
+    FileOutputStream output = null;
+    try {
+        output = new FileOutputStream(target);
+        output.write(Base64.decode(release.getString("script"), Base64.NO_WRAP));
+        output.close();
+        return target;
+    } catch (Exception error) {
+        if (output != null) {
+            output.close();
+        }
+        target.delete();
+        throw error;
+    }
+}
+
+void respond(int code, JSONObject payload) {
+    tasker.setVariable("bridge_status", Integer.toString(code));
+    tasker.setVariable("bridge_body", payload.toString());
+}
+
+void reject(int code, String message) throws Exception {
+    respond(code, new JSONObject().put("ok", false).put("error", message));
+}
+
+void completeRequest() throws Exception {
+    boolean ready = "1".equals(tasker.getVariable("handler_ready"));
+    JSONObject request = new JSONObject(tasker.getVariable("bridge_request"));
+    if ("update".equals(request.getString("op"))) {
+        if (!ready) {
+            reject(422, "The candidate handler failed its self-test.");
+            return;
+        }
+        JSONObject candidate = verifiedPackage(request);
+        synchronized (context.getApplicationContext()) {
+            JSONObject storage = storedHandler();
+            JSONObject active = storage.optJSONObject("active");
+            int revision = candidate.getInt("version");
+            if (active != null &amp;&amp; active.getString("manifest").equals(candidate.getString("manifest"))) {
+                respond(200, new JSONObject().put("ok", true));
+                return;
+            }
+            if (revision &lt;= storage.optInt("highest", 0)) {
+                reject(409, "The handler version is no longer newer.");
+                return;
+            }
+            JSONObject next = new JSONObject().put("active", candidate).put("highest", revision);
+            if (active != null) {
+                next.put("previous", active);
+            }
+            writeStore(next);
+        }
+        respond(200, new JSONObject().put("ok", true));
+        return;
+    }
+    if (!ready) {
+        synchronized (context.getApplicationContext()) {
+            JSONObject storage = storedHandler();
+            JSONObject active = storage.optJSONObject("active");
+            JSONObject previous = storage.optJSONObject("previous");
+            if (active != null &amp;&amp; Integer.toString(active.getInt("version")).equals(tasker.getVariable("bridge_active_version"))) {
+                storage.remove("previous");
+                if (previous == null) {
+                    storage.remove("active");
+                } else {
+                    storage.put("active", previous);
+                }
+                writeStore(storage);
+            }
+        }
+        reject(503, "The active handler failed to execute.");
+        return;
+    }
+    int status = Integer.parseInt(tasker.getVariable("handler_status"));
+    JSONObject body = new JSONObject(tasker.getVariable("handler_body"));
+    respond(status, body);
+    String task = tasker.getVariable("handler_task");
+    if ("run".equals(request.getString("op")) &amp;&amp; status == 200 &amp;&amp; body.optBoolean("ok")
+            &amp;&amp; task != null &amp;&amp; task.equals(request.optString("task")) &amp;&amp; task.startsWith("ioBroker: ")) {
+        tasker.setVariable("bridge_run", "1");
+    }
+}
+
+try {
+    completeRequest();
+} catch (Exception unavailableStorage) {
+    reject(503, "Could not complete the Tasker handler operation.");
+} finally {
+    String path = tasker.getVariable("bridge_file");
+    if (path != null &amp;&amp; path.startsWith(files.getAbsolutePath() + "/iobroker-handler-")) {
+        new File(path).delete();
+    }
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="0"/></Action>
+    <Action sr="act12" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_run</lhs><op>0</op><rhs>1</rhs></Condition></ConditionList></Action>
+    <Action sr="act13" ve="7"><code>549</code><Str sr="arg0" ve="3">%err</Str><Int sr="arg1" val="0"/><Int sr="arg2" val="1"/><Int sr="arg3" val="0"/></Action>
+    <Action sr="act14" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3"></Str><Str sr="arg3" ve="3"></Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
+    <Action sr="act15" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
+/* global err, bridge_status:writable, bridge_body:writable */
+if (typeof err !== 'undefined' &amp;&amp; err &amp;&amp; err !== '%err') {
+    bridge_status = '500';
+    bridge_body = '{"ok":false,"error":"Tasker could not perform the requested task."}';
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act16" ve="7"><code>38</code></Action>
+    <Action sr="act17" ve="7"><code>38</code></Action>
+    <Action sr="act18" ve="7"><code>380</code><se>false</se><Bundle sr="arg0"><Vals sr="val"><net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr="" /&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES><net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type></Vals></Bundle><Str sr="arg1" ve="3">%http_request_id</Str><Str sr="arg2" ve="3">%bridge_status</Str><Str sr="arg3" ve="3"></Str><Int sr="arg4" val="0"/><Str sr="arg5" ve="3">%bridge_body</Str><Str sr="arg6" ve="3">application/json</Str><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Str sr="arg9" ve="3"></Str></Action>
+  </Task>
+  <Task sr="task9002">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9002</id><nme>ioBroker Setup</nme><pri>10</pri>
+    <Action sr="act0" ve="7"><code>474</code><Str sr="arg0" ve="3">import android.content.Context;
+import android.content.SharedPreferences;
+import java.security.SecureRandom;
+import java.util.UUID;
+
+String makeToken() {
+    byte[] bytes = new byte[32];
+    new SecureRandom().nextBytes(bytes);
+    StringBuilder result = new StringBuilder(64);
+    for (int i = 0; i &lt; bytes.length; i++) {
+        int value = bytes[i] &amp; 255;
+        result.append(Character.forDigit(value &gt;&gt;&gt; 4, 16));
+        result.append(Character.forDigit(value &amp; 15, 16));
+    }
+    return result.toString();
+}
+
+SharedPreferences preferences = context.getSharedPreferences("iobroker.tasker.identity", Context.MODE_PRIVATE);
+String id = preferences.getString("id", tasker.getVariable("IoBrokerDeviceId"));
+String token = preferences.getString("token", tasker.getVariable("IoBrokerToken"));
+if (id == null || !id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+    id = UUID.randomUUID().toString();
+}
+if (token == null || !token.matches("[0-9a-f]{64}")) {
+    token = makeToken();
+}
+if (!preferences.edit().putString("id", id).putString("token", token).commit()) {
+    throw new IllegalStateException("Could not save the ioBroker device identity.");
+}
+tasker.setVariable("IoBrokerDeviceId", id);
+tasker.setVariable("IoBrokerToken", token);</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="0"/></Action>
+    <Action sr="act1" ve="7"><code>105</code><Str sr="arg0" ve="3">%IoBrokerToken</Str><Int sr="arg1" val="0"/><Str sr="arg2" ve="3"></Str><Int sr="arg3" val="1"/></Action>
+  </Task>
+</TaskerData>
