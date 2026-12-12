@@ -104,10 +104,79 @@ async function until(predicate, message) {
     assert.fail(message);
 }
 
+function adapterMessages(harness) {
+    return (command, payload = {}) =>
+        new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error(`No reply to ${command}`)), 10_000);
+            harness.sendTo('tasker.0', command, payload, response => {
+                clearTimeout(timeout);
+                resolve(response);
+            });
+        });
+}
+
+function adapterPreload(source) {
+    return {
+        NODE_OPTIONS:
+            `${process.env.NODE_OPTIONS ?? ''} --import=data:text/javascript,${encodeURIComponent(source)}`.trim(),
+    };
+}
+
 // Use a released controller with a working first-install database setup.
 tests.integration(path.join(__dirname, '..'), {
     controllerVersion: '7.2.5',
     defineAdditionalTests({ suite }) {
+        suite('Tasker initialization', getHarness => {
+            let device;
+            after(async () => {
+                if (device) {
+                    await new Promise(resolve => device.server.close(resolve));
+                }
+            });
+            it('pairs a phone when the request starts during adapter initialization', async function () {
+                this.timeout(60_000);
+                const harness = getHarness();
+                device = await phone(deviceIds[0], 'play', taskerProjectVersion, release.version);
+                const paused = 'Pairing regression test paused adapter initialization';
+                const pauseInitialization = `
+                    import { createRequire } from 'node:module';
+                    const require = createRequire(process.argv[1]);
+                    const { Tasker } = require('./lib/adapter');
+                    const { promise: pairingStarted, resolve: resumeInitialization } = Promise.withResolvers();
+                    const onReady = Tasker.prototype.onReady;
+                    Tasker.prototype.onReady = async function () {
+                        console.log(${JSON.stringify(paused)});
+                        await pairingStarted;
+                        return onReady.call(this);
+                    };
+                    const addDevice = Tasker.prototype.addDevice;
+                    Tasker.prototype.addDevice = function (...args) {
+                        // Enter the real pairing method before releasing the startup gate.
+                        const pairing = addDevice.apply(this, args);
+                        resumeInitialization();
+                        return pairing;
+                    };
+                `;
+                await harness.startAdapter(adapterPreload(pauseInitialization));
+                await until(() => harness.hasLog(paused), 'adapter did not reach the initialization gate');
+                await harness.enableSendTo();
+
+                const send = adapterMessages(harness);
+                assert.equal((await send('dm:instanceInfo')).apiVersion, 'v3');
+                const dialog = await send('dm:instanceAction', { actionId: 'newDevice' });
+                assert.equal(dialog.type, 'form');
+                const name = 'Pairing during initialization';
+                const result = await send('dm:actionProgress', {
+                    origin: dialog.origin,
+                    data: { name, host: '127.0.0.1', port: device.port, token },
+                });
+                assert.equal(result.type, 'result', result.message);
+                assert.equal(result.result.refresh, true);
+                const object = await harness.objects.getObjectAsync(`tasker.0.devices.${device.deviceId}`);
+                assert.equal(object.common.name, name);
+            });
+        });
+
         suite('Tasker device management', getHarness => {
             const phones = [];
             after(async () => {
@@ -126,25 +195,14 @@ tests.integration(path.join(__dirname, '..'), {
                         ? Promise.resolve(new Response('<a href="Tasker.6.7.8.apk">6.7.8</a>'))
                         : fetchOriginal(input, init);
                 `;
-                const startOptions = {
-                    NODE_OPTIONS:
-                        `${process.env.NODE_OPTIONS ?? ''} --import=data:text/javascript,${encodeURIComponent(mockArchive)}`.trim(),
-                };
-                await harness.startAdapter(startOptions);
+                await harness.startAdapter(adapterPreload(mockArchive));
                 await until(
                     async () => Boolean(await harness.objects.getObjectAsync('tasker.0.devices')),
                     'adapter did not start',
                 );
                 await harness.enableSendTo();
 
-                const send = (command, payload = {}) =>
-                    new Promise((resolve, reject) => {
-                        const timeout = setTimeout(() => reject(new Error(`No reply to ${command}`)), 10_000);
-                        harness.sendTo('tasker.0', command, payload, response => {
-                            clearTimeout(timeout);
-                            resolve(response);
-                        });
-                    });
+                const send = adapterMessages(harness);
                 const progress = (dialog, values = {}) =>
                     send('dm:actionProgress', { origin: dialog.origin, ...values });
                 const deviceAction = (device, actionId) =>
@@ -174,7 +232,7 @@ tests.integration(path.join(__dirname, '..'), {
                     const result = await progress(dialog, {
                         data: { name, host: '127.0.0.1', port: device.port, token },
                     });
-                    assert.equal(result.type, 'result');
+                    assert.equal(result.type, 'result', result.message);
                     assert.equal(result.result.refresh, true);
                     const object = await harness.objects.getObjectAsync(fullId(device));
                     assert.equal(object.common.name, name);

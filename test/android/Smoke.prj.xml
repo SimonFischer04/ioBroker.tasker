@@ -1,0 +1,21 @@
+<TaskerData sr="" dvi="1" tv="6.6.18">
+  <Project sr="proj0" ve="2">
+    <cdate>1795910400000</cdate><name>Smoke</name><tids>9101,9102,9103,9104</tids>
+  </Project>
+  <Task sr="task9101">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9101</id><nme>ioBroker: Smoke marker</nme><pri>10</pri>
+    <Action sr="act0" ve="7"><code>474</code><Str sr="arg0" ve="3">new java.io.File(context.getFilesDir(), "iobroker-e2e-marker").createNewFile();</Str><Str sr="arg1" ve="3"/><Int sr="arg2" val="0"/></Action>
+  </Task>
+  <Task sr="task9102">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9102</id><nme>ioBroker: Smoke display on</nme><pri>10</pri>
+    <Action sr="act0" ve="7"><code>806</code><Int sr="arg0" val="500"/></Action>
+  </Task>
+  <Task sr="task9103">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9103</id><nme>ioBroker: Smoke display off</nme><pri>10</pri>
+    <Action sr="act0" ve="7"><code>16</code></Action>
+  </Task>
+  <Task sr="task9104">
+    <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9104</id><nme>Smoke private task</nme><pri>10</pri>
+    <Action sr="act0" ve="7"><code>474</code><Str sr="arg0" ve="3">new java.io.File(context.getFilesDir(), "iobroker-e2e-private").createNewFile();</Str><Str sr="arg1" ve="3"/><Int sr="arg2" val="0"/></Action>
+  </Task>
+</TaskerData>
