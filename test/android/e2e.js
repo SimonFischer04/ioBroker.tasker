@@ -54,7 +54,7 @@ tests.integration(root, {
                 assert.equal(hello.projectVersion, taskerProjectVersion);
                 assert.equal(hello.handlerVersion, 0);
                 assert.equal(hello.taskerApp?.version, process.env.TASKER_APK_VERSION);
-                assert.equal(hello.taskerApp?.edition, 'direct');
+                assert.equal(hello.taskerApp?.edition, 'play');
                 await assert.rejects(
                     new TaskerClient({ ...endpoint, token: '00'.repeat(32) }).hello(),
                     /rejected.*token/,

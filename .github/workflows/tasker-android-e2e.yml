@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      TASKER_APK_VERSION: '6.7.8'
-      TASKER_APK_SHA256: 7978b18684621e065e49bd93add992dd2f785e719a9756bae4ef0977bd25da1f
+      TASKER_APK_VERSION: '6.7.9'
+      TASKER_APK_SHA256: 4b8122b77b2ab5ce2476764f28b5778fd452ddd28a4331ce646e7649ce35aa06
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,11 +36,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Download the official Tasker APK
+      - name: Download the official Tasker trial APK
         run: |
           apk="$RUNNER_TEMP/Tasker.apk"
           curl --fail --location --retry 3 --max-time 120 \
-            "https://tasker.joaoapps.com/releases/direct/Tasker.${TASKER_APK_VERSION}.apk" --output "$apk"
+            "https://tasker.joaoapps.com/releases/playstore/Tasker.${TASKER_APK_VERSION}.apk" --output "$apk"
           printf '%s  %s\n' "$TASKER_APK_SHA256" "$apk" | sha256sum --check
       - name: Enable KVM access for the emulator
         run: |
