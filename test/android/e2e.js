@@ -101,8 +101,8 @@ tests.integration(root, {
                 assert.equal(pairing.result?.refresh, true, 'Tasker did not pair');
                 assert.equal((await send('dm:loadDevices')).total, 1);
                 await until(
-                    async () => (await state('info.projectVersion'))?.val === String(installedProjectVersion),
-                    'Tasker did not report its project version',
+                    async () => (await state('info.handlerVersion'))?.val === String(release.version),
+                    'Tasker did not activate its compatible signed handler',
                 );
 
                 const projectFile = '/sdcard/Download/Tasker.prj.xml';
@@ -137,6 +137,7 @@ tests.integration(root, {
                 adb('shell', 'rm', projectFile);
                 assert.equal(await client.saveProject(), alternate);
                 adb('shell', 'test', '!', '-e', projectFile);
+                assert(!adb('shell', 'ls', '-A', '/sdcard/Download').includes('.iobroker-tasker.'));
 
                 if (legacyProject) {
                     assert.equal((await state('info.projectReimportRequired'))?.val, true);

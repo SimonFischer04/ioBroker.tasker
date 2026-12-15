@@ -642,11 +642,17 @@ export class Tasker extends utils.Adapter {
             hello = await this.readHello(device);
             await this.recordHello(device, hello);
             const release = this.releaseFor(hello.projectVersion);
-            const required = Math.max(minimumProjectVersion, release?.minProjectVersion ?? 1);
-            if (hello.projectVersion < required) {
-                throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, required);
+            if (release && hello.projectVersion < release.minProjectVersion) {
+                throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, release.minProjectVersion);
             }
             const handler = await this.refreshHandler(device, hello, force);
+            if (handler.hello.projectVersion < minimumProjectVersion) {
+                throw new TaskerProjectImportRequiredError(
+                    device.id,
+                    handler.hello.projectVersion,
+                    minimumProjectVersion,
+                );
+            }
             if (checkTasks && handler.hello.handlerVersion) {
                 await this.client(device).listTasks();
             }

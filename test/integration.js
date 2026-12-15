@@ -252,7 +252,10 @@ tests.integration(path.join(__dirname, '..'), {
                 ]);
                 phones.push(direct);
                 const previousHandlerVersion = 1;
-                const tablet = await phone(deviceIds[1], 'play', 1, previousHandlerVersion, [calendarTask, photoTask]);
+                const tablet = await phone(deviceIds[1], 'play', 1, legacyRelease.version - 1, [
+                    calendarTask,
+                    photoTask,
+                ]);
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -293,6 +296,10 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => (await value(tablet, 'info.projectReimportRequired')) === true,
                     'tablet did not report the required project reimport',
                 );
+                await until(
+                    async () => (await value(tablet, 'info.handlerVersion')) === String(legacyRelease.version),
+                    'tablet did not replace its previous handler automatically',
+                );
                 for (const action of ['update', 'tasks', 'showTaskerProject']) {
                     const oldProject = await deviceAction(tablet, action);
                     assert.equal(oldProject.type, 'form', oldProject.message);
@@ -307,7 +314,7 @@ tests.integration(path.join(__dirname, '..'), {
                     assert.match(items.reload.text.de, /Tasks laden/);
                     assert.equal((await progress(oldProject)).result?.refresh, 'none');
                 }
-                assert.equal(tablet.updateAttempts, 0);
+                assert.equal(tablet.updateAttempts, 1);
                 assert.equal(tablet.sentProjects, 0);
                 const updateDialog = await deviceAction(tablet, 'tasks');
                 tablet.saveDelay = 6_200;
