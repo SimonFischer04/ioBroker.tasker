@@ -5,15 +5,22 @@ import { TaskerDeviceManagement } from './device-management';
 import { getAdapterHelp } from './help';
 import { fetchDirectRelease, hasNewerTaskerApp, type TaskerAppRelease } from './app-updates';
 import { needsProjectReimport, projectNotice, taskerProjectVersion, type ProjectNotice } from './project';
-import { deviceIdPattern, loadRelease, protocolVersion, TaskerClient, taskId, taskPrefix } from './protocol';
+import {
+    deviceIdPattern,
+    isRecord,
+    isTaskName,
+    loadRelease,
+    protocolVersion,
+    TaskerClient,
+    TaskerConnectionError,
+    taskId,
+} from './protocol';
 import type { Endpoint, Hello, Release, TaskerApp } from './protocol';
 
 type DeviceSettings = {
     name: string;
     enabled: boolean;
     tasks: string[];
-    displayOn: string;
-    displayOff: string;
 };
 
 type Device = {
@@ -54,6 +61,7 @@ export class Tasker extends utils.Adapter {
     private readonly devices = new Map<string, Device>();
     private readonly adding = new Set<string>();
     private readonly abort = new AbortController();
+    private initialization?: Promise<void>;
     private initialized = false;
     private timer?: ReturnType<Tasker['setInterval']>;
     private release?: Release;
@@ -65,22 +73,47 @@ export class Tasker extends utils.Adapter {
     constructor(options: Partial<utils.AdapterOptions> = {}) {
         super({ ...options, name: 'tasker' });
         new TaskerDeviceManagement(this);
-        this.on('ready', () => void this.onReady().catch(error => this.log.error(errorMessage(error))));
+        this.on('ready', () => {
+            this.initialization = this.onReady();
+            void this.initialization.catch(error => this.log.error(errorMessage(error)));
+        });
         this.on(
             'stateChange',
             (id, state) => void this.onStateChange(id, state).catch(error => this.log.error(errorMessage(error))),
         );
         this.on('unload', callback => void this.onUnload(callback));
-        this.on('message', message => {
-            if (message?.command === 'help' && message.callback) {
-                this.sendTo(
-                    message.from,
-                    message.command,
-                    getAdapterHelp(this.namespace, this.pollInterval),
-                    message.callback,
-                );
+        this.on('message', message => void this.onMessage(message).catch(error => this.log.error(errorMessage(error))));
+    }
+
+    private async onMessage(message: ioBroker.Message | null | undefined): Promise<void> {
+        if (message?.command === 'help' && message.callback) {
+            this.sendTo(
+                message.from,
+                message.command,
+                getAdapterHelp(this.namespace, this.pollInterval),
+                message.callback,
+            );
+        } else if (message?.command === 'runTask') {
+            const result = await this.runTaskMessage(message.message);
+            if (message.callback) {
+                this.sendTo(message.from, message.command, result, message.callback);
             }
-        });
+        }
+    }
+
+    private async runTaskMessage(message: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+        if (!isRecord(message) || typeof message.deviceId !== 'string' || !isTaskName(message.task)) {
+            return { ok: false, error: 'Provide the device ID and exact Tasker task name.' };
+        }
+        const { deviceId, task } = message;
+        try {
+            await this.initialization;
+            const device = this.getDevice(deviceId);
+            await this.enqueue(device, () => this.executeTask(device, task));
+            return { ok: true };
+        } catch (error) {
+            return { ok: false, error: errorMessage(error) };
+        }
     }
 
     private get pollInterval(): number {
@@ -138,7 +171,7 @@ export class Tasker extends utils.Adapter {
             return;
         }
         await Promise.all([
-            this.subscribeStatesAsync('devices.*.control.display'),
+            this.subscribeStatesAsync('devices.*.control.runTask'),
             this.subscribeStatesAsync('devices.*.tasks.*'),
         ]);
         if (this.abort.signal.aborted) {
@@ -150,20 +183,17 @@ export class Tasker extends utils.Adapter {
     }
 
     private restoreDevice(id: string, object: ioBroker.AdapterScopedObject): Device {
-        const { host, port, encryptedToken, enabled, tasks, displayOn, displayOff } = object.native;
+        const { host, port, encryptedToken, enabled, tasks } = object.native;
         if (typeof host !== 'string' || typeof port !== 'number' || typeof encryptedToken !== 'string') {
             throw new Error('Invalid stored device address.');
         }
         const token = this.decrypt(encryptedToken);
         const endpoint = { host, port, token };
         new TaskerClient(endpoint);
-        const isTask = (value: unknown): value is string => typeof value === 'string' && value.startsWith(taskPrefix);
         return this.makeDevice(id, endpoint, {
             name: typeof object.common.name === 'string' ? object.common.name : host,
             enabled: enabled !== false,
-            tasks: Array.isArray(tasks) ? tasks.filter(isTask) : [],
-            displayOn: isTask(displayOn) ? displayOn : '',
-            displayOff: isTask(displayOff) ? displayOff : '',
+            tasks: Array.isArray(tasks) ? tasks.filter(isTaskName) : [],
         });
     }
 
@@ -256,13 +286,12 @@ export class Tasker extends utils.Adapter {
                 encryptedToken: this.encrypt(endpoint.token),
                 enabled: settings.enabled,
                 tasks: settings.tasks,
-                displayOn: settings.displayOn,
-                displayOff: settings.displayOff,
             },
         });
     }
 
     async addDevice(endpoint: Endpoint, name: string): Promise<void> {
+        await this.initialization;
         if (!this.initialized || this.abort.signal.aborted) {
             throw new Error('The adapter is not ready.');
         }
@@ -272,7 +301,7 @@ export class Tasker extends utils.Adapter {
         if (this.devices.has(id) || this.adding.has(id)) {
             throw new Error('This Tasker device is already configured.');
         }
-        const device = this.makeDevice(id, endpoint, { name, enabled: true, tasks: [], displayOn: '', displayOff: '' });
+        const device = this.makeDevice(id, endpoint, { name, enabled: true, tasks: [] });
         this.adding.add(id);
         try {
             await this.saveDevice(device);
@@ -336,13 +365,18 @@ export class Tasker extends utils.Adapter {
     async testDevice(id: string): Promise<number> {
         const device = this.getDevice(id);
         return this.enqueue(device, async () => {
+            let hello: Hello | undefined;
             try {
-                const hello = await this.readHello(device);
+                hello = await this.readHello(device);
                 await this.recordHello(device, hello);
+                if (hello.handlerVersion) {
+                    await this.client(device).listTasks();
+                }
+                await this.setOnline(device, device.settings.enabled);
+                await this.clearDeviceError(device, hello);
                 return hello.handlerVersion;
             } catch (error) {
-                await this.setOnline(device, false);
-                await this.recordError(device, error);
+                await this.recordDeviceError(device, error, Boolean(hello));
                 throw error;
             }
         });
@@ -355,27 +389,27 @@ export class Tasker extends utils.Adapter {
 
     async listTasks(id: string): Promise<string[]> {
         const device = this.getDevice(id);
-        return this.enqueue(device, async () => {
-            if (!device.settings.enabled) {
-                throw new Error('Enable the device first.');
-            }
-            const hello = await this.readHello(device);
-            if (hello.handlerVersion === 0) {
-                await this.refresh(device, true);
-            }
-            return this.client(device).listTasks();
-        });
+        return this.enqueue(device, () => this.loadTaskChoices(device));
     }
 
-    async configureTasks(id: string, tasks: string[], displayOn: string, displayOff: string): Promise<void> {
+    private async loadTaskChoices(device: Device): Promise<string[]> {
+        await this.refresh(device, true, false);
+        try {
+            return await this.client(device).listTasks();
+        } catch (error) {
+            await this.recordDeviceError(device, error, true);
+            throw error;
+        }
+    }
+
+    async configureTasks(id: string, tasks: string[]): Promise<void> {
         const device = this.getDevice(id);
         await this.enqueue(device, async () => {
-            await this.readHello(device);
-            const available = new Set(await this.client(device).listTasks());
-            if ([...tasks, displayOn, displayOff].some(task => task && !available.has(task))) {
-                throw new Error('The approved task list changed. Load the tasks again.');
+            const available = new Set(await this.loadTaskChoices(device));
+            if (tasks.some(task => !available.has(task))) {
+                throw new Error('The task list changed. Load the tasks again.');
             }
-            const settings = { ...device.settings, tasks: [...new Set(tasks)], displayOn, displayOff };
+            const settings = { ...device.settings, tasks: [...new Set(tasks)] };
             await this.saveDevice({ ...device, settings });
             device.settings = settings;
             await this.syncControls(device, await this.getAdapterObjectsAsync());
@@ -390,7 +424,6 @@ export class Tasker extends utils.Adapter {
         const path = devicePath(device.id);
         for (const [id, name] of [
             ['info', 'Device diagnostics'],
-            ['status', 'Observed status'],
             ['control', 'Commands'],
             ['tasks', 'Tasker tasks'],
         ]) {
@@ -400,53 +433,41 @@ export class Tasker extends utils.Adapter {
             ...Object.entries(diagnostics).map(([id, common]) =>
                 this.setStateObject(`${path}.info.${id}`, { ...common, read: true, write: false }),
             ),
-            this.setStateObject(`${path}.status.display`, {
-                name: 'Actual screen state',
-                role: 'indicator',
-                type: 'boolean',
+            this.setStateObject(`${path}.control.runTask`, {
+                name: 'Run Tasker task by name',
+                role: 'text',
+                type: 'string',
                 read: true,
-                write: false,
+                write: true,
             }),
         ]);
+        for (const diagnostic of ['lastError', 'lastCommandError']) {
+            const id = `${path}.info.${diagnostic}`;
+            if (typeof (await this.getStateAsync(id))?.val !== 'string') {
+                await this.write(id, '');
+            }
+        }
         await this.write(`${path}.info.projectLatestVersion`, String(taskerProjectVersion));
     }
 
     private async syncControls(device: Device, objects: Record<string, ioBroker.AdapterScopedObject>): Promise<void> {
         const path = devicePath(device.id);
-        const prefix = `${this.namespace}.${path}.`;
-        const display = Boolean(device.settings.displayOn && device.settings.displayOff);
+        const prefix = `${this.namespace}.${path}.tasks.`;
         const taskIds = new Set(device.settings.tasks.map(taskId));
-        const obsolete = Object.keys(objects).filter(id => {
-            if (!id.startsWith(prefix)) {
-                return false;
-            }
-            const relative = id.slice(prefix.length);
-            return relative === 'control.display'
-                ? !display
-                : relative.startsWith('tasks.') && !taskIds.has(relative.slice(6));
-        });
+        const obsolete = Object.keys(objects).filter(
+            id => id.startsWith(prefix) && !taskIds.has(id.slice(prefix.length)),
+        );
         await Promise.all([
             ...obsolete.map(id => this.delObjectAsync(id)),
             ...device.settings.tasks.map(task =>
                 this.setStateObject(`${path}.tasks.${taskId(task)}`, {
-                    name: task.slice(taskPrefix.length),
+                    name: task,
                     role: 'button',
                     type: 'boolean',
                     read: false,
                     write: true,
                 }),
             ),
-            ...(display
-                ? [
-                      this.setStateObject(`${path}.control.display`, {
-                          name: 'Set display',
-                          role: 'switch',
-                          type: 'boolean',
-                          read: true,
-                          write: true,
-                      }),
-                  ]
-                : []),
         ]);
     }
 
@@ -476,7 +497,6 @@ export class Tasker extends utils.Adapter {
 
     private async recordHello(device: Device, hello: Hello): Promise<void> {
         const path = `${devicePath(device.id)}.info`;
-        await this.setOnline(device, device.settings.enabled);
         await Promise.all([
             this.setStateAsync(`${path}.lastSeen`, Date.now(), true),
             this.write(`${path}.handlerVersion`, hello.handlerVersion ? String(hello.handlerVersion) : ''),
@@ -547,66 +567,97 @@ export class Tasker extends utils.Adapter {
         }
         device.refreshing = true;
         void this.enqueue(device, () => this.refresh(device))
-            .catch(error => this.recordError(device, error))
-            .catch(error => this.log.warn(errorMessage(error)))
+            .catch(error =>
+                this.log.debug(`Tasker poll for ${JSON.stringify(device.settings.name)}: ${errorMessage(error)}`),
+            )
             .finally(() => {
                 device.refreshing = false;
             });
     }
 
-    private async refresh(device: Device, force = false): Promise<void> {
+    private async refresh(device: Device, force = false, checkHandler = true): Promise<void> {
         if (!device.settings.enabled) {
             if (force) {
                 throw new Error('Enable the device first.');
             }
             return;
         }
-        let hello: Hello;
+        let hello: Hello | undefined;
         try {
             hello = await this.readHello(device);
+            await this.recordHello(device, hello);
+            const handler = await this.refreshHandler(device, hello, force);
+            if (checkHandler && handler.hello.handlerVersion) {
+                await this.client(device).listTasks();
+            }
+            if (handler.error) {
+                throw handler.error;
+            }
+            if (!handler.hello.handlerVersion) {
+                throw new Error('No Tasker handler is installed.');
+            }
+            await this.setOnline(device, true);
+            await this.clearDeviceError(device, handler.hello);
         } catch (error) {
-            await this.setOnline(device, false);
+            await this.recordDeviceError(device, error, Boolean(hello));
             throw error;
         }
-        const reconnected = !device.online;
-        await this.recordHello(device, hello);
+    }
+
+    private async refreshHandler(
+        device: Device,
+        hello: Hello,
+        force: boolean,
+    ): Promise<{ hello: Hello; error?: Error }> {
         const release = this.release;
-        const client = this.client(device);
-        let updateError: Error | undefined;
-        if (release && hello.handlerVersion < release.version) {
-            if (release.version <= hello.highestHandlerVersion) {
-                updateError = new Error(
-                    `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${hello.highestHandlerVersion}.`,
-                );
-            } else if (hello.projectVersion < release.minProjectVersion) {
-                updateError = new Error('Import the current Tasker project before installing its handler.');
-            } else if (reconnected || force || Date.now() >= device.nextHandlerCheck) {
-                device.nextHandlerCheck = Date.now() + 300_000;
-                try {
-                    await client.install(release);
-                    hello = await this.readHello(device);
-                    await this.recordHello(device, hello);
-                    if (hello.handlerVersion !== release.version) {
-                        throw new Error('Tasker did not activate the requested handler version.');
-                    }
-                } catch (error) {
-                    updateError = error instanceof Error ? error : new Error(errorMessage(error));
-                }
-            }
-        }
-        if (hello.handlerVersion) {
-            await this.write(`${devicePath(device.id)}.status.display`, await client.status());
-        }
-        if (updateError) {
-            await this.recordError(device, updateError);
-            throw updateError;
-        }
-        if (!hello.handlerVersion) {
-            throw new Error('No Tasker handler is installed.');
-        }
         if (!release || hello.handlerVersion >= release.version) {
+            return { hello };
+        }
+        if (release.version <= hello.highestHandlerVersion) {
+            return {
+                hello,
+                error: new Error(
+                    `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${hello.highestHandlerVersion}.`,
+                ),
+            };
+        }
+        if (hello.projectVersion < release.minProjectVersion) {
+            return {
+                hello,
+                error: new Error(
+                    `Import Tasker project v${release.minProjectVersion} from the device's Project indicator, then load the tasks again.`,
+                ),
+            };
+        }
+        if (!force && device.online && Date.now() < device.nextHandlerCheck) {
+            return { hello };
+        }
+        device.nextHandlerCheck = Date.now() + 300_000;
+        try {
+            await this.client(device).install(release);
+            hello = await this.readHello(device);
+            await this.recordHello(device, hello);
+            if (hello.handlerVersion !== release.version) {
+                throw new Error('Tasker did not activate the requested handler version.');
+            }
+            return { hello };
+        } catch (error) {
+            if (error instanceof TaskerConnectionError) {
+                throw error;
+            }
+            return { hello, error: error instanceof Error ? error : new Error(errorMessage(error)) };
+        }
+    }
+
+    private async clearDeviceError(device: Device, hello: Hello): Promise<void> {
+        if (hello.handlerVersion && (!this.release || hello.handlerVersion >= this.release.version)) {
             await this.write(`${devicePath(device.id)}.info.lastError`, '');
         }
+    }
+
+    private async recordDeviceError(device: Device, error: unknown, reachable: boolean): Promise<void> {
+        await this.setOnline(device, device.settings.enabled && reachable && !(error instanceof TaskerConnectionError));
+        await this.recordError(device, error);
     }
 
     private async recordError(
@@ -619,8 +670,31 @@ export class Tasker extends utils.Adapter {
         }
     }
 
+    private async executeTask(device: Device, task: string): Promise<void> {
+        if (!device.settings.enabled) {
+            throw new Error('Enable the device first.');
+        }
+        const client = this.client(device);
+        let verified = false;
+        try {
+            await this.readHello(device);
+            verified = true;
+            await client.run(task);
+        } catch (error) {
+            const label = JSON.stringify(task);
+            const reason = errorMessage(error);
+            this.log.warn(`Tasker command ${label} failed on ${JSON.stringify(device.settings.name)}: ${reason}`);
+            if (!verified || error instanceof TaskerConnectionError) {
+                await this.recordDeviceError(device, error, verified);
+            }
+            await this.recordError(device, `${label}: ${reason}`, 'lastCommandError');
+            throw error;
+        }
+        await this.setOnline(device, true);
+    }
+
     private async onStateChange(id: string, state: ioBroker.State | null | undefined): Promise<void> {
-        if (!state || state.ack || typeof state.val !== 'boolean') {
+        if (!state || state.ack) {
             return;
         }
         const [root, deviceId, channel, action, extra] = id.slice(this.namespace.length + 1).split('.');
@@ -628,31 +702,22 @@ export class Tasker extends utils.Adapter {
         if (root !== 'devices' || extra || !device?.settings.enabled) {
             return;
         }
-        const isDisplay = channel === 'control' && action === 'display';
         try {
             await this.enqueue(device, async () => {
                 const settings = device.settings;
-                const task =
-                    isDisplay && settings.displayOn && settings.displayOff
-                        ? state.val
-                            ? settings.displayOn
-                            : settings.displayOff
-                        : channel === 'tasks' && state.val === true
-                          ? settings.tasks.find(name => taskId(name) === action)
-                          : undefined;
+                let task: string | undefined;
+                if (channel === 'control' && action === 'runTask' && isTaskName(state.val)) {
+                    task = state.val;
+                } else if (channel === 'tasks' && state.val === true) {
+                    task = settings.tasks.find(name => taskId(name) === action);
+                }
                 if (!settings.enabled || !task) {
                     return;
                 }
-                const client = this.client(device);
                 try {
-                    await this.readHello(device);
-                    await client.run(task);
-                } catch (error) {
-                    const command = isDisplay ? `Display ${state.val ? 'on' : 'off'} (${task})` : task;
-                    const label = JSON.stringify(command);
-                    const reason = errorMessage(error);
-                    this.log.warn(`Tasker command ${label} failed on ${JSON.stringify(settings.name)}: ${reason}`);
-                    await this.recordError(device, `${label}: ${reason}`, 'lastCommandError');
+                    await this.executeTask(device, task);
+                } catch {
+                    // executeTask records the failure. Keep the command unacknowledged.
                     return;
                 }
                 const current = await this.getForeignStateAsync(id);
@@ -664,9 +729,6 @@ export class Tasker extends utils.Adapter {
                     current.from === state.from
                 ) {
                     await this.setForeignStateAsync(id, state.val, true);
-                }
-                if (isDisplay) {
-                    await this.write(`${devicePath(device.id)}.status.display`, await client.status());
                 }
             });
         } catch (error) {

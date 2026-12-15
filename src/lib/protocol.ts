@@ -6,7 +6,6 @@ import { join } from 'node:path';
 export const protocolVersion = 1;
 export const deviceIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export const tokenPattern = /^[a-f0-9]{64}$/;
-export const taskPrefix = 'ioBroker: ';
 
 export interface Endpoint {
     host: string;
@@ -47,6 +46,10 @@ function isVersion(value: unknown): value is number {
 
 export function taskId(task: string): string {
     return createHash('sha256').update(task).digest('hex').slice(0, 24);
+}
+
+export function isTaskName(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
 }
 
 export function deviceUrl(host: string, port: number): string {
@@ -102,6 +105,8 @@ export function loadRelease(directory: string): Release {
     };
 }
 
+export class TaskerConnectionError extends Error {}
+
 export class TaskerClient {
     private readonly url: string;
 
@@ -138,10 +143,10 @@ export class TaskerClient {
             result = await response.json();
         } catch (error) {
             if (deadline.aborted) {
-                throw new Error(`Tasker ${op} timed out.`);
+                throw new TaskerConnectionError(`Tasker ${op} timed out.`);
             }
             if (error instanceof TypeError) {
-                throw new Error('Could not connect to the Tasker HTTP profile.');
+                throw new TaskerConnectionError(`Could not connect to the Tasker HTTP profile (${op}).`);
             }
             if (error instanceof SyntaxError) {
                 throw new Error(`Tasker ${op} returned an invalid response.`);
@@ -200,22 +205,9 @@ export class TaskerClient {
         await this.request('update', { manifest, signature, script }, 25_000);
     }
 
-    async status(): Promise<boolean> {
-        const { display } = await this.request('status');
-        if (typeof display !== 'boolean') {
-            throw new Error('Tasker did not return a display state.');
-        }
-        return display;
-    }
-
     async listTasks(): Promise<string[]> {
         const { tasks } = await this.request('listTasks');
-        if (
-            !Array.isArray(tasks) ||
-            !tasks.every(
-                task => typeof task === 'string' && task.startsWith(taskPrefix) && task.length > taskPrefix.length,
-            )
-        ) {
+        if (!Array.isArray(tasks) || !tasks.every(isTaskName)) {
             throw new Error('Tasker returned an invalid task list.');
         }
         return Array.from(new Set<string>(tasks)).sort((a, b) => a.localeCompare(b));

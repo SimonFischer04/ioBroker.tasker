@@ -45,31 +45,37 @@ describe('Phone requests', () => {
         }
     });
 
-    it('reports the display and schedules only approved, present tasks', () => {
+    it('lists arbitrary named tasks and refuses to start the bridge tasks', () => {
+        const tasks = ['Night mode', 'Musik starten 🎵', 'ioBroker: Existing automation'];
         for (const [request, status, expectedTask] of [
             [{ op: 'status' }, '200', ''],
-            [{ op: 'run', task: 'ioBroker: Night mode' }, '200', 'ioBroker: Night mode'],
-            [{ op: 'run', task: 'Private task' }, '404', ''],
-            [{ op: 'run', task: 'ioBroker: Missing' }, '404', ''],
+            [{ op: 'listTasks' }, '200', ''],
+            [{ op: 'run', task: 'Musik starten 🎵' }, '200', 'Musik starten 🎵'],
+            [{ op: 'run', task: 'ioBroker: Existing automation' }, '200', 'ioBroker: Existing automation'],
+            [{ op: 'run', task: 'ioBroker Dispatch' }, '404', ''],
+            [{ op: 'run', task: 'ioBroker Setup' }, '404', ''],
+            [{ op: 'run', task: 'Missing task' }, '404', ''],
         ] as const) {
             const context = {
                 handler_mode: 'execute',
                 bridge_request: JSON.stringify(request),
-                global: () => 'on',
-                bridge_tasks: ['ioBroker: Night mode', 'Private task'],
+                bridge_tasks: [...tasks, '', 'ioBroker Dispatch', 'ioBroker Setup'],
             };
             runInNewContext(handler, context);
             assert.equal(Reflect.get(context, 'handler_ready'), '1');
             assert.equal(Reflect.get(context, 'handler_status'), status);
             assert.equal(Reflect.get(context, 'handler_task'), expectedTask);
             if (request.op === 'status') {
-                assert.equal(JSON.parse(Reflect.get(context, 'handler_body')).display, true);
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true });
+            }
+            if (request.op === 'listTasks') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, tasks);
             }
         }
     });
 
     it('does not execute a task during the self-test', () => {
-        const context = { handler_mode: 'selfTest', global: () => 'on' };
+        const context = { handler_mode: 'selfTest' };
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
         assert.equal(Reflect.get(context, 'handler_task'), '');
@@ -152,7 +158,10 @@ describe('Adapter interfaces', () => {
 
     it('advertises read-only help for the requested instance', () => {
         const response = getAdapterHelp('tasker.4', 42);
-        assert.deepEqual(response.commands, [{ command: 'help', write: false }]);
+        assert.deepEqual(response.commands, [
+            { command: 'help', write: false },
+            { command: 'runTask', write: true },
+        ]);
         assert.match(response.help, /tasker\.4\.devices\.<deviceId>/);
         assert.match(response.help, /42 seconds/);
         assert.doesNotMatch(response.help, /tasker\.0/);

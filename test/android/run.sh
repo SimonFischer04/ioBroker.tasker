@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
+[[ "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]
+
+export TASKER_E2E_TOKEN_FILE="$RUNNER_TEMP/tasker-e2e-token"
+port=''
+umask 077
+
+cleanup() {
+    local status=$?
+    if (( status != 0 )); then
+        local diagnostics="$RUNNER_TEMP/tasker-android-diagnostics"
+        mkdir -p "$diagnostics"
+        adb logcat -d -b main -b system -b crash \
+            | sed -E 's/[0-9a-fA-F]{64}/[redacted]/g' > "$diagnostics/logcat.txt" || true
+        adb shell uiautomator dump /data/local/tmp/iobroker-tasker-final.xml >/dev/null 2>&1 || true
+        adb shell cat /data/local/tmp/iobroker-tasker-final.xml 2>/dev/null \
+            | sed -E 's/[0-9a-fA-F]{64}/[redacted]/g' > "$diagnostics/screen.xml" || true
+    fi
+    if [[ -n "$port" ]]; then
+        adb forward --remove "tcp:$port" || true
+    fi
+    rm -f "$TASKER_E2E_TOKEN_FILE"
+}
+trap cleanup EXIT
+
+python3 test/android/setup.py "$RUNNER_TEMP/Tasker.apk" "$TASKER_E2E_TOKEN_FILE"
+printf '::add-mask::%s\n' "$(<"$TASKER_E2E_TOKEN_FILE")"
+port=$(adb forward tcp:0 tcp:1821)
+export TASKER_E2E_PORT="$port"
+./node_modules/.bin/mocha test/android/e2e.js --exit
