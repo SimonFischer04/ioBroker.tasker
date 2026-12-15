@@ -111,4 +111,30 @@ describe('Tasker release signing', function () {
             /Increase the handler version before signing a change to the handler from v1\.0\.0/,
         );
     });
+
+    it('rejects a stale or out-of-range legacy revision before replacing either signed variant', () => {
+        const metadata = join(root, 'tasker', 'project.json');
+        const checkedInBundle = readFileSync(bundle, 'utf8');
+        try {
+            for (const legacyHandlerVersion of [0, -1, 1.5, project.handlerVersion]) {
+                writeFileSync(metadata, JSON.stringify({ ...project, legacyHandlerVersion }));
+                const invalid = signRelease(privateKey);
+                assert.equal(invalid.status, 1);
+                assert.match(invalid.stderr, /Invalid Tasker project revision metadata/);
+                assert.equal(readFileSync(bundle, 'utf8'), checkedInBundle);
+            }
+            for (const legacyHandlerVersion of [project.legacyHandlerVersion, project.handlerVersion]) {
+                writeFileSync(
+                    metadata,
+                    JSON.stringify({ ...project, handlerVersion: project.handlerVersion + 2, legacyHandlerVersion }),
+                );
+                const stale = signRelease(privateKey);
+                assert.equal(stale.status, 1);
+                assert.match(stale.stderr, /Increase the handler version before signing/);
+                assert.equal(readFileSync(bundle, 'utf8'), checkedInBundle);
+            }
+        } finally {
+            writeFileSync(metadata, JSON.stringify(project));
+        }
+    });
 });

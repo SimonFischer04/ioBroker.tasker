@@ -252,10 +252,7 @@ tests.integration(path.join(__dirname, '..'), {
                 ]);
                 phones.push(direct);
                 const previousHandlerVersion = 1;
-                const tablet = await phone(deviceIds[1], 'play', 1, legacyRelease.version - 1, [
-                    calendarTask,
-                    photoTask,
-                ]);
+                const tablet = await phone(deviceIds[1], 'play', 1, 8, [calendarTask, photoTask]);
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
