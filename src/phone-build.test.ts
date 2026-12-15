@@ -83,6 +83,7 @@ describe('Tasker release signing', function () {
         assert.equal(signed.status, 0, signed.stderr);
         assert.equal(readFileSync(bundle, 'utf8'), checkedInBundle);
         assert.equal(loadRelease(join(root, 'tasker')).version, project.handlerVersion);
+        assert.equal(loadRelease(join(root, 'tasker'), 'legacy').version, project.legacyHandlerVersion);
     });
 
     it('rejects a revision older than a preceding release tag', () => {

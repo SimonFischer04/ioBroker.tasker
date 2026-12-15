@@ -22,7 +22,7 @@ import {
     TaskerConnectionError,
     taskId,
 } from './protocol';
-import type { Endpoint, Hello, Release, TaskerApp } from './protocol';
+import type { Endpoint, Hello, Release, ReleaseVariant, TaskerApp } from './protocol';
 
 type DeviceSettings = {
     name: string;
@@ -39,7 +39,7 @@ type Device = {
     abort: AbortController;
     refreshing: boolean;
     nextHandlerCheck: number;
-    handlerVersion?: number;
+    handler?: { active: number; highest: number };
     project?: { version: number; notice: ProjectNotice };
     app?: TaskerApp;
 };
@@ -72,7 +72,7 @@ export class Tasker extends utils.Adapter {
     private initialization?: Promise<void>;
     private initialized = false;
     private timer?: ReturnType<Tasker['setInterval']>;
-    private release?: Release;
+    private readonly releases: Partial<Record<ReleaseVariant, Release>> = {};
     private appRelease?: TaskerAppRelease;
     private appCheck?: Promise<TaskerAppRelease>;
     private nextAppCheck = 0;
@@ -129,8 +129,12 @@ export class Tasker extends utils.Adapter {
         return typeof interval === 'number' && Number.isFinite(interval) ? Math.min(3600, Math.max(5, interval)) : 30;
     }
 
-    get availableHandlerVersion(): string | undefined {
-        return this.release?.version.toString();
+    private releaseFor(projectVersion: number | undefined): Release | undefined {
+        return this.releases[projectVersion === 1 ? 'legacy' : 'current'];
+    }
+
+    availableHandlerVersion(id: string): string | undefined {
+        return this.releaseFor(this.getDevice(id).project?.version)?.version.toString();
     }
 
     get latestTaskerAppRelease(): TaskerAppRelease | undefined {
@@ -153,10 +157,12 @@ export class Tasker extends utils.Adapter {
             common: { name: 'Tasker devices' },
             native: {},
         });
-        try {
-            this.release = loadRelease(join(__dirname, '..', '..', 'tasker'));
-        } catch (error) {
-            this.log.error(`Could not load the bundled handler: ${errorMessage(error)}`);
+        for (const variant of ['current', 'legacy'] as const) {
+            try {
+                this.releases[variant] = loadRelease(join(__dirname, '..', '..', 'tasker'), variant);
+            } catch (error) {
+                this.log.error(`Could not load the ${variant} bundled handler: ${errorMessage(error)}`);
+            }
         }
         const objects = await this.getAdapterObjectsAsync();
         const devicePrefix = `${this.namespace}.devices.`;
@@ -260,7 +266,7 @@ export class Tasker extends utils.Adapter {
             throw new Error('This address belongs to a different Tasker device.');
         }
         const path = `${devicePath(device.id)}.info`;
-        const notice = projectNotice(hello, this.release);
+        const notice = projectNotice(hello, this.releaseFor(hello.projectVersion));
         if (device.project?.version !== hello.projectVersion || device.project.notice !== notice) {
             await Promise.all([
                 this.write(`${path}.projectVersion`, String(hello.projectVersion)),
@@ -397,30 +403,32 @@ export class Tasker extends utils.Adapter {
 
     canSendProject(id: string): boolean {
         const device = this.getDevice(id);
+        const release = this.releaseFor(device.project?.version);
         return !!(
             device.settings.enabled &&
             device.project &&
             device.project.notice !== 'protocol' &&
             device.project.notice !== 'adapter' &&
-            this.release &&
-            device.project.version >= this.release.minProjectVersion &&
-            (device.handlerVersion ?? 0) <= this.release.version
+            release &&
+            device.project.version >= release.minProjectVersion &&
+            device.handler &&
+            (device.handler.active === release.version || device.handler.highest < release.version)
         );
     }
 
     async sendProject(id: string): Promise<string> {
         const device = this.getDevice(id);
         return this.enqueue(device, async () => {
-            const release = this.release;
-            if (!release) {
-                throw new Error('The adapter has no signed Tasker handler to send the project.');
-            }
             const hello = await this.refresh(device, {
                 force: true,
                 checkTasks: false,
-                minimumProjectVersion: release.minProjectVersion,
+                minimumProjectVersion: 1,
             });
             try {
+                const release = this.releaseFor(hello?.projectVersion);
+                if (!release) {
+                    throw new Error('The adapter has no signed Tasker handler to send the project.');
+                }
                 if (hello?.handlerVersion !== release.version) {
                     throw new Error('Tasker has a newer handler. Use the XML download in the project dialog.');
                 }
@@ -541,15 +549,13 @@ export class Tasker extends utils.Adapter {
     }
 
     private async recordHello(device: Device, hello: Hello): Promise<void> {
-        device.handlerVersion = hello.handlerVersion;
+        device.handler = { active: hello.handlerVersion, highest: hello.highestHandlerVersion };
+        const release = this.releaseFor(hello.projectVersion);
         const path = `${devicePath(device.id)}.info`;
         await Promise.all([
             this.setStateAsync(`${path}.lastSeen`, Date.now(), true),
             this.write(`${path}.handlerVersion`, hello.handlerVersion ? String(hello.handlerVersion) : ''),
-            this.write(
-                `${path}.updateAvailable`,
-                Boolean(this.release && this.release.version > hello.highestHandlerVersion),
-            ),
+            this.write(`${path}.updateAvailable`, Boolean(release && release.version > hello.highestHandlerVersion)),
         ]);
         device.app = hello.taskerApp;
         await this.writeAppStates(device);
@@ -635,7 +641,8 @@ export class Tasker extends utils.Adapter {
         try {
             hello = await this.readHello(device);
             await this.recordHello(device, hello);
-            const required = Math.max(minimumProjectVersion, this.release?.minProjectVersion ?? 1);
+            const release = this.releaseFor(hello.projectVersion);
+            const required = Math.max(minimumProjectVersion, release?.minProjectVersion ?? 1);
             if (hello.projectVersion < required) {
                 throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, required);
             }
@@ -663,7 +670,7 @@ export class Tasker extends utils.Adapter {
         hello: Hello,
         force: boolean,
     ): Promise<{ hello: Hello; error?: Error }> {
-        const release = this.release;
+        const release = this.releaseFor(hello.projectVersion);
         if (!release || hello.handlerVersion >= release.version) {
             return { hello };
         }
@@ -696,7 +703,8 @@ export class Tasker extends utils.Adapter {
     }
 
     private async clearDeviceError(device: Device, hello: Hello): Promise<void> {
-        if (hello.handlerVersion && (!this.release || hello.handlerVersion >= this.release.version)) {
+        const release = this.releaseFor(hello.projectVersion);
+        if (hello.handlerVersion && (!release || hello.handlerVersion >= release.version)) {
             await this.write(`${devicePath(device.id)}.info.lastError`, '');
         }
     }

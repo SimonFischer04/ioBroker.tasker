@@ -27,6 +27,9 @@ if (
 }
 if (
     !positiveRevision(project.version) ||
+    !positiveRevision(project.legacyHandlerVersion) ||
+    project.legacyHandlerVersion >= handlerVersion ||
+    project.minProjectVersionForHandler <= 1 ||
     ![project.appUpdatesSince, project.minProjectVersionForHandler, project.minProjectVersionForTasks].every(
         value => positiveRevision(value) && value <= project.version,
     )
@@ -192,18 +195,15 @@ if (releaseBuild) {
     }
 }
 
-function renderHandler(source, readProject) {
+function renderHandler(source, readProject, legacy = false) {
     return Buffer.from(
         source
             .toString('utf8')
-            .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(readProject()).toString('base64'))),
+            .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(readProject()).toString('base64')))
+            .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy))),
     );
 }
 
-const script = renderHandler(readFileSync(file('tasker/handler.js')), () => xml);
-if (script.length < 1 || script.length > 65_536) {
-    throw new Error('The handler must contain 1 to 65536 bytes.');
-}
 function manifestFor(source, version, minProjectVersion) {
     return JSON.stringify({
         protocolVersion: 1,
@@ -214,21 +214,44 @@ function manifestFor(source, version, minProjectVersion) {
     });
 }
 
-const manifest = manifestFor(script, handlerVersion, project.minProjectVersionForHandler);
+const source = readFileSync(file('tasker/handler.js'));
+function signHandler(version, minProjectVersion, legacy) {
+    const script = renderHandler(source, () => xml, legacy);
+    if (script.length < 1 || script.length > 65_536) {
+        throw new Error('The handler must contain 1 to 65536 bytes.');
+    }
+    const manifest = manifestFor(script, version, minProjectVersion);
+    return {
+        manifest,
+        signature: sign('sha256', Buffer.from(manifest), key).toString('base64'),
+        script: script.toString('base64'),
+    };
+}
+const release = signHandler(handlerVersion, project.minProjectVersionForHandler, false);
+release.legacy = signHandler(project.legacyHandlerVersion, 1, true);
 
-function checkHandlerRevision(previous, sameSigningKey, reference) {
+function checkHandlerRevision(next, previous, sameSigningKey, reference) {
+    const nextVersion = JSON.parse(next).version;
     const previousManifest = JSON.parse(previous);
     if (
-        handlerVersion < previousManifest.version ||
-        (handlerVersion === previousManifest.version &&
-            (!sameSigningKey || manifest !== JSON.stringify(previousManifest)))
+        nextVersion < previousManifest.version ||
+        (nextVersion === previousManifest.version && (!sameSigningKey || next !== JSON.stringify(previousManifest)))
     ) {
         throw new Error(`Increase the handler version before signing a change to the handler from ${reference}.`);
     }
 }
 
+function checkHandlerRevisions(previous, sameSigningKey, reference) {
+    checkHandlerRevision(release.manifest, previous.manifest, sameSigningKey, reference);
+    // Both variants use the same on-device revision counter. An updated pair must
+    // allocate its legacy revision above the preceding pair's newest revision.
+    const previousLegacy =
+        previous.legacy && release.manifest === previous.manifest ? previous.legacy.manifest : previous.manifest;
+    checkHandlerRevision(release.legacy.manifest, previousLegacy, sameSigningKey, reference);
+}
+
 if (existsSync(file(handlerFile))) {
-    checkHandlerRevision(JSON.parse(read(handlerFile)).manifest, sameKey, 'the checked-in package');
+    checkHandlerRevisions(JSON.parse(read(handlerFile)), sameKey, 'the checked-in package');
 }
 
 if (releaseBuild && process.env.GITHUB_REF_TYPE === 'tag') {
@@ -249,23 +272,32 @@ if (releaseBuild && process.env.GITHUB_REF_TYPE === 'tag') {
             }
             throw error;
         }
-        const taggedManifest =
-            tagProject.handlerVersion === undefined
-                ? JSON.parse(show(tag, handlerFile)).manifest
-                : manifestFor(
-                      renderHandler(show(tag, 'tasker/handler.js'), () => show(tag, projectFile).toString('utf8')),
-                      tagProject.handlerVersion,
-                      tagProject.minProjectVersionForHandler,
-                  );
-        checkHandlerRevision(taggedManifest, show(tag, publicKeyFile).toString('utf8') === publicPem, tag);
+        let taggedPackage;
+        if (tagProject.handlerVersion === undefined) {
+            taggedPackage = JSON.parse(show(tag, handlerFile));
+        } else {
+            const tagSource = show(tag, 'tasker/handler.js');
+            const tagXml = show(tag, projectFile).toString('utf8');
+            taggedPackage = {
+                manifest: manifestFor(
+                    renderHandler(tagSource, () => tagXml),
+                    tagProject.handlerVersion,
+                    tagProject.minProjectVersionForHandler,
+                ),
+            };
+            if (tagProject.legacyHandlerVersion !== undefined) {
+                taggedPackage.legacy = {
+                    manifest: manifestFor(
+                        renderHandler(tagSource, () => tagXml, true),
+                        tagProject.legacyHandlerVersion,
+                        1,
+                    ),
+                };
+            }
+        }
+        checkHandlerRevisions(taggedPackage, show(tag, publicKeyFile).toString('utf8') === publicPem, tag);
     }
 }
-
-const release = {
-    manifest,
-    signature: sign('sha256', Buffer.from(manifest), key).toString('base64'),
-    script: script.toString('base64'),
-};
 
 if (!releaseBuild) {
     writeFileSync(file(projectFile), xml);

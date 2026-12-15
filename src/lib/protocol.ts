@@ -36,6 +36,8 @@ export interface Release {
     minProjectVersion: number;
 }
 
+export type ReleaseVariant = 'current' | 'legacy';
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -64,8 +66,9 @@ export function deviceUrl(host: string, port: number): string {
     return `http://${ip === 6 ? `[${address}]` : address}:${port}/iobroker`;
 }
 
-export function loadRelease(directory: string): Release {
-    const data: unknown = JSON.parse(readFileSync(join(directory, 'handler-release.json'), 'utf8'));
+export function loadRelease(directory: string, variant: ReleaseVariant = 'current'): Release {
+    const bundle: unknown = JSON.parse(readFileSync(join(directory, 'handler-release.json'), 'utf8'));
+    const data = variant === 'legacy' && isRecord(bundle) ? bundle.legacy : bundle;
     if (
         !isRecord(data) ||
         typeof data.manifest !== 'string' ||
@@ -214,8 +217,8 @@ export class TaskerClient {
     }
 
     async saveProject(): Promise<string> {
-        // Project v2 forwards status requests to the signed handler, including optional fields.
-        const { projectPath } = await this.request('status', { saveProject: true });
+        // Allow time for Tasker to dispatch the request and reply after the file operation.
+        const { projectPath } = await this.request('status', { saveProject: true }, 15_000);
         if (typeof projectPath !== 'string' || !/^Download\/Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(projectPath)) {
             throw new Error('Tasker did not confirm where it saved the project.');
         }

@@ -5,10 +5,17 @@ var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
 var handler_task = '';
 var bridgeTaskNames = ['ioBroker Dispatch', 'ioBroker Setup'];
+var legacyProject = '@@TASKER_LEGACY_PROJECT@@' === 'true';
 
 function listTasks() {
     var tasks = typeof bridge_tasks !== 'undefined' && Array.isArray(bridge_tasks) ? bridge_tasks : [];
-    return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
+    return tasks.filter(
+        name =>
+            typeof name === 'string' &&
+            name.trim() &&
+            !bridgeTaskNames.includes(name) &&
+            (!legacyProject || (name.startsWith('ioBroker: ') && name.length > 'ioBroker: '.length)),
+    );
 }
 
 function writeBundledProject() {
@@ -42,10 +49,22 @@ function writeBundledProject() {
                 continue;
             }
             var path = `Download/${name}`;
-            // Decode in the shell so Tasker leaves percent variables in the XML intact.
-            var command =
-                `set -C; if [ -e '/sdcard/${path}' ]; then echo occupied; ` +
-                `elif echo '${projectBase64}' | base64 -d > '/sdcard/${path}'; then echo saved; fi`;
+            // Decode in a hidden file so partial writes stay out of Tasker's import list.
+            // Android shared storage supports neither hard links nor no-clobber rename.
+            var command = [
+                `target='/sdcard/${path}'`,
+                "tmp=$(mktemp '/sdcard/Download/.iobroker-tasker.XXXXXX') || exit 1",
+                'reserved=',
+                'trap \'if [ -e "$tmp" ]; then rm -f -- "$tmp"; [ -z "$reserved" ] || rm -f -- "$target"; fi\' EXIT',
+                "trap 'exit 1' HUP INT TERM",
+                `echo '${projectBase64}' | base64 -d > "$tmp" || exit 1`,
+                'if (set -C; : > "$target") 2>/dev/null; then',
+                '    reserved=1',
+                '    mv -fT -- "$tmp" "$target" && echo saved',
+                'elif [ -e "$target" ]; then',
+                '    echo occupied',
+                'fi',
+            ].join('\n');
             var result = String(runFileCommand(command) || '').trim();
             if (result === 'saved') {
                 return [200, { ok: true, projectPath: path }];
@@ -62,8 +81,18 @@ function writeBundledProject() {
 
 function handle(request) {
     switch (request.op) {
-        case 'status':
-            return request.saveProject === true ? writeBundledProject() : [200, { ok: true }];
+        case 'status': {
+            if (request.saveProject === true) {
+                return writeBundledProject();
+            }
+            if (legacyProject) {
+                var screen = String(global('SCREEN'));
+                return screen === 'on' || screen === 'off'
+                    ? [200, { ok: true, display: screen === 'on' }]
+                    : [503, { ok: false, error: 'Display state is unavailable.' }];
+            }
+            return [200, { ok: true }];
+        }
         case 'listTasks':
             return [200, { ok: true, tasks: listTasks() }];
         case 'run':
@@ -80,7 +109,7 @@ function handle(request) {
 if (handler_mode === 'selfTest') {
     var statusTest = handle({ op: 'status' });
     var rejectTest = handle({ op: 'run', task: bridgeTaskNames[0] });
-    if (statusTest[0] === 200 && rejectTest[0] === 404) {
+    if ((statusTest[0] === 200 || (legacyProject && statusTest[0] === 503)) && rejectTest[0] === 404) {
         handler_ready = '1';
     }
 } else {

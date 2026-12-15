@@ -9,8 +9,9 @@ const { TaskerClient, loadRelease, taskId } = require('../../build/lib/protocol'
 const { taskerProjectVersion } = require('../../build/lib/project');
 
 const root = path.join(__dirname, '../..');
-const release = loadRelease(path.join(root, 'tasker'));
 const legacyProject = process.env.TASKER_E2E_PROJECT === 'legacy';
+const bundleDirectory = path.join(root, 'tasker');
+const release = loadRelease(bundleDirectory, legacyProject ? 'legacy' : 'current');
 const installedProjectVersion = legacyProject ? 1 : taskerProjectVersion;
 const serial = process.env.ANDROID_SERIAL;
 const port = Number(process.env.TASKER_E2E_PORT);
@@ -20,12 +21,14 @@ const token = readFileSync(process.env.TASKER_E2E_TOKEN_FILE, 'ascii');
 const endpoint = { host: '127.0.0.1', port, token };
 const marker = 'Smoke marker';
 const unselectedTask = 'Smoke unselected task';
+const legacyTask = 'ioBroker: Smoke legacy task';
 
 function adb(...args) {
     return execFileSync('adb', ['-s', serial, ...args], { timeout: 15_000, encoding: 'utf8' });
 }
 
 function assertFileMatches(file, expected) {
+    // adb exec-out quotes each remote argument itself, including filenames with spaces.
     const received = execFileSync('adb', ['-s', serial, 'exec-out', 'cat', file], { timeout: 15_000 });
     const sha256 = value => createHash('sha256').update(value).digest('hex');
     assert.equal(sha256(received), sha256(expected), `Unexpected contents in ${file}`);
@@ -67,6 +70,9 @@ tests.integration(root, {
                     /rejected.*token/,
                 );
                 await assert.rejects(client.install({ ...release, signature: 'YQ==' }), /HTTP 422/);
+                if (legacyProject) {
+                    await assert.rejects(client.install(loadRelease(bundleDirectory)), /HTTP 422/);
+                }
 
                 const harness = getHarness();
                 await harness.changeAdapterConfig('tasker', { native: { pollInterval: 5 } });
@@ -134,6 +140,10 @@ tests.integration(root, {
 
                 if (legacyProject) {
                     assert.equal((await state('info.projectReimportRequired'))?.val, true);
+                    assert.deepEqual(await client.listTasks(), [legacyTask]);
+                    await assert.rejects(client.run(unselectedTask), /HTTP 404/);
+                    await client.run(legacyTask);
+                    await until(() => hasTaskerFile('iobroker-e2e-legacy'), 'Tasker did not run its approved v1 task');
                     const legacyRun = await send('runTask', { deviceId: hello.deviceId, task: unselectedTask });
                     assert.equal(legacyRun.ok, false);
                     assert.match(legacyRun.error, /Import Tasker project v2/);

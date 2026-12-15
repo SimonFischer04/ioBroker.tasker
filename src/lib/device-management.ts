@@ -147,7 +147,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                 update: {
                     available: { stateId: `${path}.info.updateAvailable` },
                     version: { stateId: `${path}.info.handlerVersion` },
-                    newVersion: this.adapter.availableHandlerVersion,
+                    newVersion: this.adapter.availableHandlerVersion(id),
                 },
                 customInfo: { id, schema: { type: 'panel', items } },
                 indicators: [
