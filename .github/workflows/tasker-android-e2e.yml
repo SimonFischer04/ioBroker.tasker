@@ -23,12 +23,18 @@ jobs:
   emulator:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [legacy, bundled]
     env:
+      TASKER_E2E_PROJECT: ${{ matrix.project }}
       TASKER_APK_VERSION: '6.7.9'
       TASKER_APK_SHA256: 4b8122b77b2ab5ce2476764f28b5778fd452ddd28a4331ce646e7649ce35aa06
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -60,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: tasker-android-diagnostics
+          name: tasker-android-diagnostics-${{ matrix.project }}
           path: ${{ runner.temp }}/tasker-android-diagnostics
           if-no-files-found: ignore
           retention-days: 7

@@ -27,7 +27,7 @@ if (
 }
 if (
     !positiveRevision(project.version) ||
-    ![project.appUpdatesSince, project.minProjectVersionForHandler].every(
+    ![project.appUpdatesSince, project.minProjectVersionForHandler, project.minProjectVersionForTasks].every(
         value => positiveRevision(value) && value <= project.version,
     )
 ) {
@@ -65,73 +65,6 @@ if (!sameKey && !replacingKey) {
         'This key requires a project reimport. Use the same key or bump the project revision and specify --new-project-key.',
     );
 }
-
-const script = readFileSync(file('tasker/handler.js'));
-if (script.length < 1 || script.length > 65_536) {
-    throw new Error('The handler must contain 1 to 65536 bytes.');
-}
-function manifestFor(source, version, minProjectVersion) {
-    return JSON.stringify({
-        protocolVersion: 1,
-        minProjectVersion,
-        version,
-        size: source.length,
-        sha256: createHash('sha256').update(source).digest('hex'),
-    });
-}
-
-const manifest = manifestFor(script, handlerVersion, project.minProjectVersionForHandler);
-
-function checkHandlerRevision(previous, sameSigningKey, reference) {
-    const previousManifest = JSON.parse(previous);
-    if (
-        handlerVersion < previousManifest.version ||
-        (handlerVersion === previousManifest.version &&
-            (!sameSigningKey || manifest !== JSON.stringify(previousManifest)))
-    ) {
-        throw new Error(`Increase the handler version before signing a change to the handler from ${reference}.`);
-    }
-}
-
-if (existsSync(file(handlerFile))) {
-    checkHandlerRevision(JSON.parse(read(handlerFile)).manifest, sameKey, 'the checked-in package');
-}
-
-if (releaseBuild && process.env.GITHUB_REF_TYPE === 'tag') {
-    const gitOptions = { cwd: file(''), stdio: ['ignore', 'pipe', 'ignore'] };
-    const tags = execFileSync('git', ['tag', '--list', 'v*'], gitOptions).toString('utf8').trim().split('\n');
-    const show = (tag, path) => execFileSync('git', ['show', `${tag}:${path}`], gitOptions);
-    // A previous CI release can have shipped a handler newer than the bundle in Git.
-    for (const tag of tags) {
-        if (tag === process.env.GITHUB_REF_NAME || !/^v\d+\.\d+\.\d+(?:-[\da-z.-]+)?$/i.test(tag)) {
-            continue;
-        }
-        let tagProject;
-        try {
-            tagProject = JSON.parse(show(tag, 'tasker/project.json'));
-        } catch (error) {
-            if (error.status === 128) {
-                continue; // This tag predates the Tasker project.
-            }
-            throw error;
-        }
-        const taggedManifest =
-            tagProject.handlerVersion === undefined
-                ? JSON.parse(show(tag, handlerFile)).manifest
-                : manifestFor(
-                      show(tag, 'tasker/handler.js'),
-                      tagProject.handlerVersion,
-                      tagProject.minProjectVersionForHandler,
-                  );
-        checkHandlerRevision(taggedManifest, show(tag, publicKeyFile).toString('utf8') === publicPem, tag);
-    }
-}
-
-const release = {
-    manifest,
-    signature: sign('sha256', Buffer.from(manifest), key).toString('base64'),
-    script: script.toString('base64'),
-};
 
 const escape = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const string = (id, value = '') => `<Str sr="arg${id}" ve="3">${escape(value)}</Str>`;
@@ -258,6 +191,82 @@ if (releaseBuild) {
         throw new Error('Increase the Tasker project revision before changing the importable XML.');
     }
 }
+
+function renderHandler(source, readProject) {
+    return Buffer.from(
+        source
+            .toString('utf8')
+            .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(readProject()).toString('base64'))),
+    );
+}
+
+const script = renderHandler(readFileSync(file('tasker/handler.js')), () => xml);
+if (script.length < 1 || script.length > 65_536) {
+    throw new Error('The handler must contain 1 to 65536 bytes.');
+}
+function manifestFor(source, version, minProjectVersion) {
+    return JSON.stringify({
+        protocolVersion: 1,
+        minProjectVersion,
+        version,
+        size: source.length,
+        sha256: createHash('sha256').update(source).digest('hex'),
+    });
+}
+
+const manifest = manifestFor(script, handlerVersion, project.minProjectVersionForHandler);
+
+function checkHandlerRevision(previous, sameSigningKey, reference) {
+    const previousManifest = JSON.parse(previous);
+    if (
+        handlerVersion < previousManifest.version ||
+        (handlerVersion === previousManifest.version &&
+            (!sameSigningKey || manifest !== JSON.stringify(previousManifest)))
+    ) {
+        throw new Error(`Increase the handler version before signing a change to the handler from ${reference}.`);
+    }
+}
+
+if (existsSync(file(handlerFile))) {
+    checkHandlerRevision(JSON.parse(read(handlerFile)).manifest, sameKey, 'the checked-in package');
+}
+
+if (releaseBuild && process.env.GITHUB_REF_TYPE === 'tag') {
+    const gitOptions = { cwd: file(''), stdio: ['ignore', 'pipe', 'ignore'] };
+    const tags = execFileSync('git', ['tag', '--list', 'v*'], gitOptions).toString('utf8').trim().split('\n');
+    const show = (tag, path) => execFileSync('git', ['show', `${tag}:${path}`], gitOptions);
+    // A previous CI release can have shipped a handler newer than the bundle in Git.
+    for (const tag of tags) {
+        if (tag === process.env.GITHUB_REF_NAME || !/^v\d+\.\d+\.\d+(?:-[\da-z.-]+)?$/i.test(tag)) {
+            continue;
+        }
+        let tagProject;
+        try {
+            tagProject = JSON.parse(show(tag, 'tasker/project.json'));
+        } catch (error) {
+            if (error.status === 128) {
+                continue; // This tag predates the Tasker project.
+            }
+            throw error;
+        }
+        const taggedManifest =
+            tagProject.handlerVersion === undefined
+                ? JSON.parse(show(tag, handlerFile)).manifest
+                : manifestFor(
+                      renderHandler(show(tag, 'tasker/handler.js'), () => show(tag, projectFile).toString('utf8')),
+                      tagProject.handlerVersion,
+                      tagProject.minProjectVersionForHandler,
+                  );
+        checkHandlerRevision(taggedManifest, show(tag, publicKeyFile).toString('utf8') === publicPem, tag);
+    }
+}
+
+const release = {
+    manifest,
+    signature: sign('sha256', Buffer.from(manifest), key).toString('base64'),
+    script: script.toString('base64'),
+};
+
 if (!releaseBuild) {
     writeFileSync(file(projectFile), xml);
     writeFileSync(file(publicKeyFile), publicPem);

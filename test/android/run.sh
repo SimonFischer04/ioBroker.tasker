@@ -26,7 +26,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-python3 test/android/setup.py "$RUNNER_TEMP/Tasker.apk" "$TASKER_E2E_TOKEN_FILE"
+project_file=admin/Tasker.prj.xml
+if [[ "${TASKER_E2E_PROJECT:-bundled}" == legacy ]]; then
+    mkdir -p "$RUNNER_TEMP/tasker-project-v1"
+    project_file="$RUNNER_TEMP/tasker-project-v1/Tasker.prj.xml"
+    git show v0.0.2:admin/Tasker.prj.xml > "$project_file"
+fi
+python3 test/android/setup.py "$RUNNER_TEMP/Tasker.apk" "$TASKER_E2E_TOKEN_FILE" "$project_file"
 printf '::add-mask::%s\n' "$(<"$TASKER_E2E_TOKEN_FILE")"
 port=$(adb forward tcp:0 tcp:1821)
 export TASKER_E2E_PORT="$port"

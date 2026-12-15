@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global bridge_request, bridge_tasks, handler_mode */
+/* global bridge_request, bridge_tasks, handler_mode, listFiles, shell */
 var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
@@ -11,10 +11,59 @@ function listTasks() {
     return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
 }
 
+function writeBundledProject() {
+    var projectBase64 = '@@TASKER_PROJECT_XML@@';
+    // Leave time for Tasker to return the response before the JavaScript action expires.
+    var deadline = Date.now() + 6_000;
+    function runFileCommand(command) {
+        var seconds = Math.floor((deadline - Date.now()) / 1000);
+        if (seconds < 1) {
+            throw new Error('Downloads operation timed out.');
+        }
+        return shell(command, false, seconds);
+    }
+    try {
+        var files = String(listFiles('Download', true) || '')
+            .split(/\r?\n/)
+            .map(path => path.split('/').pop());
+        var occupied = new Set(files.map(name => name.toLowerCase()));
+        for (var existing of files) {
+            if (!/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
+                continue;
+            }
+            var contents = runFileCommand(`base64 < '/sdcard/Download/${existing}'`);
+            if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
+                return [200, { ok: true, projectPath: `Download/${existing}` }];
+            }
+        }
+        for (var index = 0; ; index++) {
+            var name = index === 0 ? 'Tasker.prj.xml' : `Tasker (${index}).prj.xml`;
+            if (occupied.has(name.toLowerCase())) {
+                continue;
+            }
+            var path = `Download/${name}`;
+            // Decode in the shell so Tasker leaves percent variables in the XML intact.
+            var command =
+                `set -C; if [ -e '/sdcard/${path}' ]; then echo occupied; ` +
+                `elif echo '${projectBase64}' | base64 -d > '/sdcard/${path}'; then echo saved; fi`;
+            var result = String(runFileCommand(command) || '').trim();
+            if (result === 'saved') {
+                return [200, { ok: true, projectPath: path }];
+            }
+            if (result !== 'occupied') {
+                break;
+            }
+        }
+    } catch {
+        // A storage error must not trigger a rollback of the active handler.
+    }
+    return [403, { ok: false, error: 'Tasker could not save the project in Downloads. Check its file access.' }];
+}
+
 function handle(request) {
     switch (request.op) {
         case 'status':
-            return [200, { ok: true }];
+            return request.saveProject === true ? writeBundledProject() : [200, { ok: true }];
         case 'listTasks':
             return [200, { ok: true, tasks: listTasks() }];
         case 'run':

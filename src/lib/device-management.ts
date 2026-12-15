@@ -8,11 +8,15 @@ import type {
 } from '@iobroker/dm-utils';
 import type { Tasker } from './adapter';
 import { directReleaseIndex } from './app-updates';
-import { taskerProjectDownloadUrl, taskerProjectVersion } from './project';
+import { TaskerProjectImportRequiredError, taskerProjectDownloadUrl, taskerProjectVersion } from './project';
 import { deviceUrl, taskId, tokenPattern } from './protocol';
 import type { Endpoint } from './protocol';
 
 const tr = (en: string, de: string): { en: string; de: string } => ({ en, de });
+
+const downloadLink = (href: string, label: ioBroker.StringOrTranslated): ConfigItemAny =>
+    ({ type: 'staticLink', href, label, target: '_blank', newLine: true }) as unknown as ConfigItemAny;
+const sendProjectLabel = tr('Send to phone', 'Ans Handy senden');
 
 const projectReasons = {
     update: tr('A newer Tasker project is available.', 'Ein neueres Tasker-Projekt ist verfügbar.'),
@@ -21,8 +25,8 @@ const projectReasons = {
         'Für App-Version und Update-Check neu importieren. Die bestehende Task-Steuerung funktioniert weiterhin.',
     ),
     handler: tr(
-        'The bundled handler requires a newer project.',
-        'Der mitgelieferte Handler benötigt ein neueres Projekt.',
+        'Import a newer project to use the task controls.',
+        'Für die Task-Steuerung ein neueres Projekt importieren.',
     ),
     protocol: tr(
         'The installed project uses an older protocol.',
@@ -233,6 +237,20 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         description: tr('Retry handler update', 'Handler-Update erneut versuchen'),
                         handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.retryUpdate(id)),
                     },
+                    ...(this.adapter.canSendProject(id)
+                        ? [
+                              {
+                                  id: 'sendTaskerProject',
+                                  title: sendProjectLabel,
+                                  description: tr(
+                                      'Save the Tasker project in Downloads',
+                                      'Das Tasker-Projekt in Downloads speichern',
+                                  ),
+                                  handler: (_device: string, ctx: ActionContext) =>
+                                      this.refresh(ctx, () => this.sendProject(ctx, id)),
+                              },
+                          ]
+                        : []),
                     {
                         id: 'delete',
                         description: tr('Remove device', 'Gerät entfernen'),
@@ -360,30 +378,93 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
 
     private async showProject(ctx: ActionContext, id: string): Promise<void> {
         const project = this.adapter.getProjectStatus(id);
-        if (!project?.notice || project.notice === 'adapter') {
+        if (!project || project.notice === 'adapter') {
             await ctx.showMessage(
                 project?.notice === 'adapter'
                     ? projectReasons.adapter
-                    : project
-                      ? tr('The project is current.', 'Das Tasker-Projekt ist aktuell.')
-                      : tr(
-                            'Waiting for the device to report its project version.',
-                            'Das Gerät muss seine Projektversion noch melden.',
-                        ),
+                    : tr(
+                          'Waiting for the device to report its project version.',
+                          'Das Gerät muss seine Projektversion noch melden.',
+                      ),
             );
             return;
         }
-        const reason = projectReasons[project.notice];
-        await this.showDownload(
-            ctx,
-            tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
-            taskerProjectDownloadUrl,
-            `Tasker.prj.xml · v${taskerProjectVersion}`,
-            tr(
-                `Installed project v${project.version}, bundled v${taskerProjectVersion}. ${reason.en} Import the XML and replace the ioBroker project.`,
-                `Installiertes Projekt v${project.version}, mitgeliefert v${taskerProjectVersion}. ${reason.de} Die XML-Datei importieren und das ioBroker-Projekt ersetzen.`,
-            ),
+        const reason = project.notice
+            ? projectReasons[project.notice]
+            : tr('The project is current.', 'Das Tasker-Projekt ist aktuell.');
+        await this.showProjectImport(ctx, id, project.version, reason);
+    }
+
+    private async sendProject(ctx: ActionContext, id: string): Promise<void> {
+        const path = await this.adapter.sendProject(id);
+        await ctx.showMessage(tr(`Saved on the phone as ${path}.`, `Auf dem Handy unter ${path} gespeichert.`));
+    }
+
+    private async showProjectImport(
+        ctx: ActionContext,
+        id: string,
+        installedVersion: number,
+        reason: { en: string; de: string },
+    ): Promise<void> {
+        const canSend = this.adapter.canSendProject(id);
+        const result = await ctx.showForm(
+            {
+                type: 'panel',
+                items: {
+                    reason: {
+                        type: 'staticText',
+                        text: tr(
+                            `Installed project v${installedVersion}, bundled v${taskerProjectVersion}. ${reason.en}`,
+                            `Installiertes Projekt v${installedVersion}, mitgeliefert v${taskerProjectVersion}. ${reason.de}`,
+                        ),
+                    },
+                    download: downloadLink(
+                        taskerProjectDownloadUrl,
+                        tr(
+                            `Download Tasker.prj.xml (v${taskerProjectVersion})`,
+                            `Tasker.prj.xml (v${taskerProjectVersion}) herunterladen`,
+                        ),
+                    ),
+                    importProject: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '1. In Tasker, long-press a project tab and choose Import Project. Select the XML and replace the ioBroker project. If the file is missing from the list, move it to Tasker/projects.',
+                            '1. In Tasker einen Projektreiter lange drücken und Import Project wählen. Die XML auswählen und das ioBroker-Projekt ersetzen. Falls die Datei in der Liste fehlt, nach Tasker/projects verschieben.',
+                        ),
+                    },
+                    setup: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '2. Enable the ioBroker HTTP profile and run ioBroker Setup.',
+                            '2. Das Profil ioBroker HTTP aktivieren und ioBroker Setup ausführen.',
+                        ),
+                    },
+                    reload: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '3. Return to this device in ioBroker and choose Load tasks.',
+                            '3. In ioBroker zu diesem Gerät zurückkehren und Tasks laden wählen.',
+                        ),
+                    },
+                },
+            },
+            {
+                title: tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
+                ...(canSend
+                    ? {
+                          data: {},
+                          ignoreApplyDisabled: true,
+                          buttons: [{ type: 'apply', label: sendProjectLabel }, 'close'],
+                      }
+                    : { buttons: ['close'] }),
+            },
         );
+        if (result && canSend) {
+            await this.perform(ctx, () => this.sendProject(ctx, id));
+        }
     }
 
     private async showDownload(
@@ -391,15 +472,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
         title: ioBroker.StringOrTranslated,
         href: string,
         label: ioBroker.StringOrTranslated,
-        reason?: ioBroker.StringOrTranslated,
     ): Promise<void> {
         await ctx.showForm(
             {
                 type: 'panel',
-                items: {
-                    ...(reason && { reason: { type: 'staticText', text: reason } }),
-                    download: { type: 'staticLink', href, label } as unknown as ConfigItemAny,
-                },
+                items: { download: downloadLink(href, label) },
             },
             { title, buttons: ['close'] },
         );
@@ -410,7 +487,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             await action();
             return true;
         } catch (error) {
-            await ctx.showMessage(error instanceof Error ? error.message : String(error));
+            if (error instanceof TaskerProjectImportRequiredError) {
+                await this.showProjectImport(ctx, error.deviceId, error.installedVersion, projectReasons.handler);
+            } else {
+                await ctx.showMessage(error instanceof Error ? error.message : String(error));
+            }
             return false;
         }
     }

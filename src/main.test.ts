@@ -11,7 +11,10 @@ import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
 
 const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
-const handler = readFileSync(join(directory, 'handler.js'), 'utf8');
+const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml'), 'utf8');
+const handler = readFileSync(join(directory, 'handler.js'), 'utf8').replace("'@@TASKER_PROJECT_XML@@'", () =>
+    JSON.stringify(Buffer.from(projectXml).toString('base64')),
+);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
 const token = 'ab'.repeat(32);
 
@@ -81,6 +84,86 @@ describe('Phone requests', () => {
         assert.equal(Reflect.get(context, 'handler_task'), '');
     });
 
+    it('saves only the signed project and preserves different files in Downloads', () => {
+        const existing = 'Download/tasker.prj.xml';
+        const competing = 'Download/Tasker (1).prj.xml';
+        const expected = 'Download/Tasker (2).prj.xml';
+        const files = new Map([[existing, 'another project']]);
+        const context = {
+            handler_mode: 'execute',
+            bridge_request: JSON.stringify({ op: 'status', saveProject: true, path: 'other.xml', xml: 'other' }),
+            listFiles: () => [...files.keys()].map(path => `/sdcard/${path}`).join('\n'),
+            shell: (command: string, root: boolean) => {
+                assert.equal(root, false);
+                const read = /^base64 < '\/sdcard\/(Download\/[^']+)'$/.exec(command);
+                if (read) {
+                    return Buffer.from(files.get(read[1])!).toString('base64');
+                }
+                const write = /echo '([A-Za-z0-9+/=]+)' \| base64 -d > '\/sdcard\/(Download\/[^']+)'/.exec(command);
+                assert(command.startsWith('set -C; '));
+                assert(write);
+                if (write[2] === competing) {
+                    files.set(competing, 'a concurrent download');
+                    return 'occupied\n';
+                }
+                assert(!files.has(write[2]));
+                files.set(write[2], Buffer.from(write[1], 'base64').toString('utf8'));
+                return 'saved\n';
+            },
+        };
+        function send(): void {
+            // Tasker can expose request fields as locals when running the handler.
+            const execution = { ...context };
+            runInNewContext(`const saveProject = true;\n${handler}`, execution);
+            assert.deepEqual(JSON.parse(Reflect.get(execution, 'handler_body')), { ok: true, projectPath: expected });
+        }
+        send();
+        assert.deepEqual(
+            [...files],
+            [
+                [existing, 'another project'],
+                [competing, 'a concurrent download'],
+                [expected, projectXml],
+            ],
+        );
+        files.delete(existing);
+        files.delete(competing);
+        send();
+        assert.deepEqual([...files], [[expected, projectXml]]);
+    });
+
+    it('reports a file access failure without marking the signed handler broken', () => {
+        const context = {
+            handler_mode: 'execute',
+            bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+            listFiles: () => '',
+            shell: () => undefined,
+        };
+        runInNewContext(handler, context);
+        assert.equal(Reflect.get(context, 'handler_status'), '403');
+        assert.equal(Reflect.get(context, 'handler_ready'), '1');
+    });
+
+    it('limits the time used by file commands so the handler can report a failed send', () => {
+        let elapsed = 0;
+        let calls = 0;
+        const context = {
+            handler_mode: 'execute',
+            bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+            Date: { now: () => elapsed },
+            listFiles: () => 'Tasker.prj.xml\nTasker (1).prj.xml',
+            shell: (_command: string, _root: boolean, timeout: number) => {
+                elapsed += timeout * 1000;
+                calls++;
+                return undefined;
+            },
+        };
+        runInNewContext(handler, context);
+        assert.equal(calls, 1);
+        assert.equal(Reflect.get(context, 'handler_status'), '403');
+        assert.equal(Reflect.get(context, 'handler_ready'), '1');
+    });
+
     it('uses the Tasker error variable in the reply after running a task', () => {
         for (const err of [undefined, '%err', '1']) {
             const context = { bridge_status: '200', bridge_body: '{"ok":true}', err };
@@ -123,6 +206,7 @@ describe('Tasker releases', () => {
             handlerVersion: release.version,
             highestHandlerVersion: release.version,
         };
+        assert.equal(projectNotice({ ...previous, projectVersion: 1 }, release), 'handler');
         assert.equal(projectNotice(previous, release), '');
         assert.equal(projectNotice(previous, nextRelease), 'handler');
         assert(needsProjectReimport(projectNotice(previous, nextRelease)));

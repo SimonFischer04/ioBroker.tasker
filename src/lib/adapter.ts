@@ -4,7 +4,14 @@ import type {} from './adapter-config';
 import { TaskerDeviceManagement } from './device-management';
 import { getAdapterHelp } from './help';
 import { fetchDirectRelease, hasNewerTaskerApp, type TaskerAppRelease } from './app-updates';
-import { needsProjectReimport, projectNotice, taskerProjectVersion, type ProjectNotice } from './project';
+import {
+    minProjectVersionForTasks,
+    needsProjectReimport,
+    projectNotice,
+    TaskerProjectImportRequiredError,
+    taskerProjectVersion,
+    type ProjectNotice,
+} from './project';
 import {
     deviceIdPattern,
     isRecord,
@@ -32,6 +39,7 @@ type Device = {
     abort: AbortController;
     refreshing: boolean;
     nextHandlerCheck: number;
+    handlerVersion?: number;
     project?: { version: number; notice: ProjectNotice };
     app?: TaskerApp;
 };
@@ -384,7 +392,44 @@ export class Tasker extends utils.Adapter {
 
     async retryUpdate(id: string): Promise<void> {
         const device = this.getDevice(id);
-        await this.enqueue(device, () => this.refresh(device, true));
+        await this.enqueue(device, () => this.refresh(device, { force: true }));
+    }
+
+    canSendProject(id: string): boolean {
+        const device = this.getDevice(id);
+        return !!(
+            device.settings.enabled &&
+            device.project &&
+            device.project.notice !== 'protocol' &&
+            device.project.notice !== 'adapter' &&
+            this.release &&
+            device.project.version >= this.release.minProjectVersion &&
+            (device.handlerVersion ?? 0) <= this.release.version
+        );
+    }
+
+    async sendProject(id: string): Promise<string> {
+        const device = this.getDevice(id);
+        return this.enqueue(device, async () => {
+            const release = this.release;
+            if (!release) {
+                throw new Error('The adapter has no signed Tasker handler to send the project.');
+            }
+            const hello = await this.refresh(device, {
+                force: true,
+                checkTasks: false,
+                minimumProjectVersion: release.minProjectVersion,
+            });
+            try {
+                if (hello?.handlerVersion !== release.version) {
+                    throw new Error('Tasker has a newer handler. Use the XML download in the project dialog.');
+                }
+                return await this.client(device).saveProject();
+            } catch (error) {
+                await this.recordDeviceError(device, error, true);
+                throw error;
+            }
+        });
     }
 
     async listTasks(id: string): Promise<string[]> {
@@ -393,7 +438,7 @@ export class Tasker extends utils.Adapter {
     }
 
     private async loadTaskChoices(device: Device): Promise<string[]> {
-        await this.refresh(device, true, false);
+        await this.refresh(device, { force: true, checkTasks: false });
         try {
             return await this.client(device).listTasks();
         } catch (error) {
@@ -496,6 +541,7 @@ export class Tasker extends utils.Adapter {
     }
 
     private async recordHello(device: Device, hello: Hello): Promise<void> {
+        device.handlerVersion = hello.handlerVersion;
         const path = `${devicePath(device.id)}.info`;
         await Promise.all([
             this.setStateAsync(`${path}.lastSeen`, Date.now(), true),
@@ -575,7 +621,10 @@ export class Tasker extends utils.Adapter {
             });
     }
 
-    private async refresh(device: Device, force = false, checkHandler = true): Promise<void> {
+    private async refresh(
+        device: Device,
+        { force = false, checkTasks = true, minimumProjectVersion = minProjectVersionForTasks } = {},
+    ): Promise<Hello | undefined> {
         if (!device.settings.enabled) {
             if (force) {
                 throw new Error('Enable the device first.');
@@ -586,8 +635,12 @@ export class Tasker extends utils.Adapter {
         try {
             hello = await this.readHello(device);
             await this.recordHello(device, hello);
+            const required = Math.max(minimumProjectVersion, this.release?.minProjectVersion ?? 1);
+            if (hello.projectVersion < required) {
+                throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, required);
+            }
             const handler = await this.refreshHandler(device, hello, force);
-            if (checkHandler && handler.hello.handlerVersion) {
+            if (checkTasks && handler.hello.handlerVersion) {
                 await this.client(device).listTasks();
             }
             if (handler.error) {
@@ -598,6 +651,7 @@ export class Tasker extends utils.Adapter {
             }
             await this.setOnline(device, true);
             await this.clearDeviceError(device, handler.hello);
+            return handler.hello;
         } catch (error) {
             await this.recordDeviceError(device, error, Boolean(hello));
             throw error;
@@ -618,14 +672,6 @@ export class Tasker extends utils.Adapter {
                 hello,
                 error: new Error(
                     `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${hello.highestHandlerVersion}.`,
-                ),
-            };
-        }
-        if (hello.projectVersion < release.minProjectVersion) {
-            return {
-                hello,
-                error: new Error(
-                    `Import Tasker project v${release.minProjectVersion} from the device's Project indicator, then load the tasks again.`,
                 ),
             };
         }
@@ -677,8 +723,12 @@ export class Tasker extends utils.Adapter {
         const client = this.client(device);
         let verified = false;
         try {
-            await this.readHello(device);
+            const hello = await this.readHello(device);
             verified = true;
+            // Project v1 can only execute names approved by its installed bridge.
+            if (hello.projectVersion < minProjectVersionForTasks && !task.startsWith('ioBroker: ')) {
+                throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, minProjectVersionForTasks);
+            }
             await client.run(task);
         } catch (error) {
             const label = JSON.stringify(task);

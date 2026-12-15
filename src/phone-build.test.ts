@@ -94,7 +94,7 @@ describe('Tasker release signing', function () {
         git('init', '--quiet');
         writeFileSync(metadata, JSON.stringify({ ...project, handlerVersion: project.handlerVersion + 1 }));
         try {
-            git('add', 'tasker');
+            git('add', 'tasker', 'admin/Tasker.prj.xml');
             git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Previous release');
             git('tag', 'v1.0.0');
         } finally {
