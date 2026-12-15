@@ -11,7 +11,7 @@ function listTasks() {
     return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
 }
 
-function saveProject() {
+function writeBundledProject() {
     var projectXml = '@@TASKER_PROJECT_XML@@';
     try {
         var files = String(listFiles('Download', true) || '')
@@ -40,7 +40,7 @@ function saveProject() {
 function handle(request) {
     switch (request.op) {
         case 'status':
-            return request.saveProject === true ? saveProject() : [200, { ok: true }];
+            return request.saveProject === true ? writeBundledProject() : [200, { ok: true }];
         case 'listTasks':
             return [200, { ok: true, tasks: listTasks() }];
         case 'run':

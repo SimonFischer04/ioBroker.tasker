@@ -99,9 +99,11 @@ describe('Phone requests', () => {
                 return true;
             },
         };
+        // Tasker can expose request fields as locals when running the handler.
         for (let attempt = 0; attempt < 2; attempt++) {
-            runInNewContext(handler, context);
-            assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, projectPath: expected });
+            const execution = { ...context };
+            runInNewContext(`const saveProject = true;\n${handler}`, execution);
+            assert.deepEqual(JSON.parse(Reflect.get(execution, 'handler_body')), { ok: true, projectPath: expected });
             assert.deepEqual(
                 [...files],
                 [

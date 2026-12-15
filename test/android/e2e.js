@@ -44,7 +44,7 @@ tests.integration(root, {
     controllerVersion: '7.2.5',
     defineAdditionalTests({ suite }) {
         suite('Tasker on Android', getHarness => {
-            it('imports the project, pairs, verifies signatures and runs tasks by name or button', async function () {
+            it('pairs, verifies signatures, saves the project and runs tasks by name or button', async function () {
                 this.timeout(150_000);
 
                 const client = new TaskerClient(endpoint);
@@ -104,6 +104,7 @@ tests.integration(root, {
                 assert.equal(project.form.buttons[0].label.en, 'Send to phone');
                 const sent = await progress(project, {});
                 assert.equal(sent.type, 'message');
+                assert.equal(typeof sent.message, 'object', String(sent.message));
                 assert.match(sent.message.en, /Download\/Tasker\.prj\.xml/);
                 assert.equal(adb('shell', 'cat', projectFile), xml);
                 assert.equal((await client.hello()).projectVersion, hello.projectVersion);
