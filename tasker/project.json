@@ -1,6 +1,6 @@
 {
     "version": 2,
-    "handlerVersion": 7,
+    "handlerVersion": 8,
     "appUpdatesSince": 1,
     "minProjectVersionForHandler": 1,
     "minProjectVersionForTasks": 2

@@ -216,7 +216,7 @@ export class TaskerClient {
     async saveProject(): Promise<string> {
         // Project v2 forwards status requests to the signed handler, including optional fields.
         const { projectPath } = await this.request('status', { saveProject: true });
-        if (typeof projectPath !== 'string' || !/^Download\/Tasker(?: \([1-9]\d*\))?\.prj\.xml$/.test(projectPath)) {
+        if (typeof projectPath !== 'string' || !/^Download\/Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(projectPath)) {
             throw new Error('Tasker did not confirm where it saved the project.');
         }
         return projectPath;

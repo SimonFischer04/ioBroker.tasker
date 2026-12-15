@@ -314,6 +314,7 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.match(unsupported.error, /Import Tasker project v2/);
                 assert.equal(tablet.calls.length, 0);
                 tablet.projectVersion = taskerProjectVersion;
+                await send('dm:loadDevices');
                 const sentFromCard = await deviceAction(tablet, 'sendTaskerProject');
                 assert.equal(sentFromCard.type, 'message');
                 assert.match(sentFromCard.message.de, /Download\/Tasker\.prj\.xml/);
@@ -340,6 +341,20 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.match(sentFromDialog.message.de, /Download\/Tasker\.prj\.xml/);
                 assert.equal((await progress(sentFromDialog)).result?.refresh, 'none');
                 assert.equal(tablet.sentProjects, 3);
+
+                const findTablet = async () =>
+                    (await send('dm:loadDevices')).add.find(card => card.id === tablet.deviceId);
+                assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
+                tablet.handlerVersion = release.version + 1;
+                tablet.highestHandlerVersion = tablet.handlerVersion;
+                const differentHandler = await deviceAction(tablet, 'sendTaskerProject');
+                assert.equal(differentHandler.type, 'message');
+                assert.match(differentHandler.message, /Tasker has a newer handler/);
+                await progress(differentHandler);
+                assert.equal(tablet.sentProjects, 3);
+                assert(!(await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
+                tablet.handlerVersion = release.version;
+                tablet.highestHandlerVersion = release.version;
 
                 direct.tasksOffline = true;
                 const connection = await deviceAction(direct, 'testConnection');

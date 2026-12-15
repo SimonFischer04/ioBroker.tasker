@@ -85,8 +85,9 @@ describe('Phone requests', () => {
     });
 
     it('saves only the signed project and preserves different files in Downloads', () => {
-        const existing = 'Download/Tasker.prj.xml';
-        const expected = 'Download/Tasker (1).prj.xml';
+        const existing = 'Download/tasker.prj.xml';
+        const competing = 'Download/Tasker (1).prj.xml';
+        const expected = 'Download/Tasker (2).prj.xml';
         const files = new Map([[existing, 'another project']]);
         const context = {
             handler_mode: 'execute',
@@ -98,11 +99,13 @@ describe('Phone requests', () => {
                 if (read) {
                     return Buffer.from(files.get(read[1])!).toString('base64');
                 }
-                const write =
-                    /^set -C; echo '([A-Za-z0-9+/=]+)' \| base64 -d > '\/sdcard\/(Download\/[^']+)' && echo saved$/.exec(
-                        command,
-                    );
+                const write = /echo '([A-Za-z0-9+/=]+)' \| base64 -d > '\/sdcard\/(Download\/[^']+)'/.exec(command);
+                assert(command.startsWith('set -C; '));
                 assert(write);
+                if (write[2] === competing) {
+                    files.set(competing, 'a concurrent download');
+                    return 'occupied\n';
+                }
                 assert(!files.has(write[2]));
                 files.set(write[2], Buffer.from(write[1], 'base64').toString('utf8'));
                 return 'saved\n';
@@ -119,10 +122,12 @@ describe('Phone requests', () => {
             [...files],
             [
                 [existing, 'another project'],
+                [competing, 'a concurrent download'],
                 [expected, projectXml],
             ],
         );
         files.delete(existing);
+        files.delete(competing);
         send();
         assert.deepEqual([...files], [[expected, projectXml]]);
     });
@@ -135,6 +140,26 @@ describe('Phone requests', () => {
             shell: () => undefined,
         };
         runInNewContext(handler, context);
+        assert.equal(Reflect.get(context, 'handler_status'), '403');
+        assert.equal(Reflect.get(context, 'handler_ready'), '1');
+    });
+
+    it('limits the time used by file commands so the handler can report a failed send', () => {
+        let elapsed = 0;
+        let calls = 0;
+        const context = {
+            handler_mode: 'execute',
+            bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+            Date: { now: () => elapsed },
+            listFiles: () => 'Tasker.prj.xml\nTasker (1).prj.xml',
+            shell: (_command: string, _root: boolean, timeout: number) => {
+                elapsed += timeout * 1000;
+                calls++;
+                return undefined;
+            },
+        };
+        runInNewContext(handler, context);
+        assert.equal(calls, 1);
         assert.equal(Reflect.get(context, 'handler_status'), '403');
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
     });

@@ -39,6 +39,7 @@ type Device = {
     abort: AbortController;
     refreshing: boolean;
     nextHandlerCheck: number;
+    handlerVersion?: number;
     project?: { version: number; notice: ProjectNotice };
     app?: TaskerApp;
 };
@@ -402,19 +403,27 @@ export class Tasker extends utils.Adapter {
             device.project.notice !== 'protocol' &&
             device.project.notice !== 'adapter' &&
             this.release &&
-            device.project.version >= this.release.minProjectVersion
+            device.project.version >= this.release.minProjectVersion &&
+            (device.handlerVersion ?? 0) <= this.release.version
         );
     }
 
     async sendProject(id: string): Promise<string> {
         const device = this.getDevice(id);
         return this.enqueue(device, async () => {
-            await this.refresh(device, {
+            const release = this.release;
+            if (!release) {
+                throw new Error('The adapter has no signed Tasker handler to send the project.');
+            }
+            const hello = await this.refresh(device, {
                 force: true,
                 checkTasks: false,
-                minimumProjectVersion: this.release?.minProjectVersion ?? minProjectVersionForTasks,
+                minimumProjectVersion: release.minProjectVersion,
             });
             try {
+                if (hello?.handlerVersion !== release.version) {
+                    throw new Error('Tasker has a newer handler. Use the XML download in the project dialog.');
+                }
                 return await this.client(device).saveProject();
             } catch (error) {
                 await this.recordDeviceError(device, error, true);
@@ -532,6 +541,7 @@ export class Tasker extends utils.Adapter {
     }
 
     private async recordHello(device: Device, hello: Hello): Promise<void> {
+        device.handlerVersion = hello.handlerVersion;
         const path = `${devicePath(device.id)}.info`;
         await Promise.all([
             this.setStateAsync(`${path}.lastSeen`, Date.now(), true),
@@ -614,7 +624,7 @@ export class Tasker extends utils.Adapter {
     private async refresh(
         device: Device,
         { force = false, checkTasks = true, minimumProjectVersion = minProjectVersionForTasks } = {},
-    ): Promise<void> {
+    ): Promise<Hello | undefined> {
         if (!device.settings.enabled) {
             if (force) {
                 throw new Error('Enable the device first.');
@@ -641,6 +651,7 @@ export class Tasker extends utils.Adapter {
             }
             await this.setOnline(device, true);
             await this.clearDeviceError(device, handler.hello);
+            return handler.hello;
         } catch (error) {
             await this.recordDeviceError(device, error, Boolean(hello));
             throw error;

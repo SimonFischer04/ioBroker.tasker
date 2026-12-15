@@ -237,15 +237,20 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         description: tr('Retry handler update', 'Handler-Update erneut versuchen'),
                         handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.retryUpdate(id)),
                     },
-                    {
-                        id: 'sendTaskerProject',
-                        title: sendProjectLabel,
-                        description: tr(
-                            'Save the Tasker project in Downloads',
-                            'Das Tasker-Projekt in Downloads speichern',
-                        ),
-                        handler: (_device, ctx) => this.refresh(ctx, () => this.sendProject(ctx, id)),
-                    },
+                    ...(this.adapter.canSendProject(id)
+                        ? [
+                              {
+                                  id: 'sendTaskerProject',
+                                  title: sendProjectLabel,
+                                  description: tr(
+                                      'Save the Tasker project in Downloads',
+                                      'Das Tasker-Projekt in Downloads speichern',
+                                  ),
+                                  handler: (_device: string, ctx: ActionContext) =>
+                                      this.refresh(ctx, () => this.sendProject(ctx, id)),
+                              },
+                          ]
+                        : []),
                     {
                         id: 'delete',
                         description: tr('Remove device', 'Gerät entfernen'),

@@ -13,30 +13,46 @@ function listTasks() {
 
 function writeBundledProject() {
     var projectBase64 = '@@TASKER_PROJECT_XML@@';
+    // Leave time for Tasker to return the response before the JavaScript action expires.
+    var deadline = Date.now() + 6_000;
+    function runFileCommand(command) {
+        var seconds = Math.floor((deadline - Date.now()) / 1000);
+        if (seconds < 1) {
+            throw new Error('Downloads operation timed out.');
+        }
+        return shell(command, false, seconds);
+    }
     try {
-        var files = new Set(
-            String(listFiles('Download', true) || '')
-                .split(/\r?\n/)
-                .map(path => path.split('/').pop()),
-        );
+        var files = String(listFiles('Download', true) || '')
+            .split(/\r?\n/)
+            .map(path => path.split('/').pop());
+        var occupied = new Set(files.map(name => name.toLowerCase()));
         for (var existing of files) {
-            if (!/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/.test(existing)) {
+            if (!/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
                 continue;
             }
-            var contents = shell(`base64 < '/sdcard/Download/${existing}'`, false, 5);
+            var contents = runFileCommand(`base64 < '/sdcard/Download/${existing}'`);
             if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
                 return [200, { ok: true, projectPath: `Download/${existing}` }];
             }
         }
-        var name = 'Tasker.prj.xml';
-        for (var index = 1; files.has(name); index++) {
-            name = `Tasker (${index}).prj.xml`;
-        }
-        var path = `Download/${name}`;
-        // Tasker's Write File action expands its percent variables in plain XML.
-        var saved = shell(`set -C; echo '${projectBase64}' | base64 -d > '/sdcard/${path}' && echo saved`, false, 5);
-        if (typeof saved === 'string' && saved.trim() === 'saved') {
-            return [200, { ok: true, projectPath: path }];
+        for (var index = 0; ; index++) {
+            var name = index === 0 ? 'Tasker.prj.xml' : `Tasker (${index}).prj.xml`;
+            if (occupied.has(name.toLowerCase())) {
+                continue;
+            }
+            var path = `Download/${name}`;
+            // Decode in the shell so Tasker leaves percent variables in the XML intact.
+            var command =
+                `set -C; if [ -e '/sdcard/${path}' ]; then echo occupied; ` +
+                `elif echo '${projectBase64}' | base64 -d > '/sdcard/${path}'; then echo saved; fi`;
+            var result = String(runFileCommand(command) || '').trim();
+            if (result === 'saved') {
+                return [200, { ok: true, projectPath: path }];
+            }
+            if (result !== 'occupied') {
+                break;
+            }
         }
     } catch {
         // A storage error must not trigger a rollback of the active handler.
