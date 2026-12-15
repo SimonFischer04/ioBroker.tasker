@@ -65,6 +65,11 @@ describe('Phone requests', () => {
         ] as const) {
             const context = {
                 handler_mode: 'execute',
+                bridge_file: '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-handler-123.js',
+                readFile: (path: string) => {
+                    assert(path.endsWith('/files/autobackup.xml'));
+                    return projectXml;
+                },
                 bridge_request: JSON.stringify(request),
                 bridge_tasks: [...tasks, '', 'ioBroker Dispatch', 'ioBroker Setup'],
             };
@@ -86,6 +91,27 @@ describe('Phone requests', () => {
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
         assert.equal(Reflect.get(context, 'handler_task'), '');
+    });
+
+    it('applies v1 task restrictions when the modern handler remains active after a downgrade', () => {
+        for (const [request, status] of [
+            [{ op: 'listTasks' }, '200'],
+            [{ op: 'run', task: 'Night mode' }, '404'],
+            [{ op: 'run', task: 'ioBroker: Night mode' }, '200'],
+        ] as const) {
+            const context = {
+                handler_mode: 'execute',
+                bridge_file: '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-handler-123.js',
+                readFile: () => projectXml.replaceAll('int project = 2;', 'int project = 1;'),
+                bridge_request: JSON.stringify(request),
+                bridge_tasks: ['Night mode', 'ioBroker: Night mode'],
+            };
+            runInNewContext(handler, context);
+            assert.equal(Reflect.get(context, 'handler_status'), status);
+            if (request.op === 'listTasks') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, ['ioBroker: Night mode']);
+            }
+        }
     });
 
     it('keeps the original project v1 HTTP task and status behavior', () => {

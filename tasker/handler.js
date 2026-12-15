@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global bridge_request, bridge_tasks, handler_mode, listFiles, shell */
+/* global bridge_file, bridge_request, bridge_tasks, handler_mode, listFiles, readFile, shell */
 var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
@@ -7,14 +7,47 @@ var handler_task = '';
 var bridgeTaskNames = ['ioBroker Dispatch', 'ioBroker Setup'];
 var legacyProject = '@@TASKER_LEGACY_PROJECT@@' === 'true';
 
-function listTasks() {
+function executingProject() {
+    if (legacyProject) {
+        return 1;
+    }
+    if (handler_mode === 'selfTest') {
+        return 2;
+    }
+    // Both installed dispatchers stage the script in Tasker's private files directory.
+    // Read the dispatcher from the configuration Tasker loads at startup.
+    var file = typeof bridge_file === 'string' ? bridge_file : '';
+    if (!/^\/data\/(?:user\/\d+|data)\/[\w.]+\/files\/iobroker-handler-[\w-]+\.js$/.test(file)) {
+        return 0;
+    }
+    try {
+        var config = readFile(file.replace(/[^/]+$/, 'autobackup.xml'));
+        if (typeof config !== 'string') {
+            return 0;
+        }
+        var dispatchers = (config.match(/<Task\b[^>]*>[\s\S]*?<\/Task>/g) || []).filter(task =>
+            /<nme>ioBroker Dispatch<\/nme>/.test(task),
+        );
+        if (dispatchers.length === 1) {
+            var revisions = [...dispatchers[0].matchAll(/\bint project = ([12]);/g)];
+            if (revisions.length === 3 && revisions.every(revision => revision[1] === revisions[0][1])) {
+                return Number(revisions[0][1]);
+            }
+        }
+    } catch {
+        // A missing or unreadable configuration cannot establish support for arbitrary task names.
+    }
+    return 0;
+}
+
+function listTasks(projectVersion) {
     var tasks = typeof bridge_tasks !== 'undefined' && Array.isArray(bridge_tasks) ? bridge_tasks : [];
     return tasks.filter(
         name =>
             typeof name === 'string' &&
             name.trim() &&
             !bridgeTaskNames.includes(name) &&
-            (!legacyProject || (name.startsWith('ioBroker: ') && name.length > 'ioBroker: '.length)),
+            (projectVersion === 2 || (name.startsWith('ioBroker: ') && name.length > 'ioBroker: '.length)),
     );
 }
 
@@ -93,7 +126,7 @@ function handle(request) {
             if (request.saveProject === true) {
                 return writeBundledProject();
             }
-            if (legacyProject) {
+            if (legacyProject || (handler_mode !== 'selfTest' && executingProject() === 1)) {
                 var screen = String(global('SCREEN'));
                 return screen === 'on' || screen === 'off'
                     ? [200, { ok: true, display: screen === 'on' }]
@@ -102,9 +135,9 @@ function handle(request) {
             return [200, { ok: true }];
         }
         case 'listTasks':
-            return [200, { ok: true, tasks: listTasks() }];
+            return [200, { ok: true, tasks: listTasks(executingProject()) }];
         case 'run':
-            if (typeof request.task !== 'string' || !listTasks().includes(request.task)) {
+            if (typeof request.task !== 'string' || !listTasks(executingProject()).includes(request.task)) {
                 return [404, { ok: false, error: 'Task is missing or reserved for the ioBroker project.' }];
             }
             handler_task = request.task;
