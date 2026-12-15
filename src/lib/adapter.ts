@@ -133,6 +133,12 @@ export class Tasker extends utils.Adapter {
         return this.releases[projectVersion === 1 ? 'legacy' : 'current'];
     }
 
+    private hasBundledProject(projectVersion: number, handlerVersion: number): boolean {
+        return Object.values(this.releases).some(
+            release => release.version === handlerVersion && projectVersion >= release.minProjectVersion,
+        );
+    }
+
     availableHandlerVersion(id: string): string | undefined {
         return this.releaseFor(this.getDevice(id).project?.version)?.version.toString();
     }
@@ -412,7 +418,8 @@ export class Tasker extends utils.Adapter {
             release &&
             device.project.version >= release.minProjectVersion &&
             device.handler &&
-            (device.handler.active === release.version || device.handler.highest < release.version)
+            (this.hasBundledProject(device.project.version, device.handler.active) ||
+                device.handler.highest < release.version)
         );
     }
 
@@ -423,14 +430,13 @@ export class Tasker extends utils.Adapter {
                 force: true,
                 checkTasks: false,
                 minimumProjectVersion: 1,
+                allowProjectFallback: true,
             });
             try {
-                const release = this.releaseFor(hello?.projectVersion);
-                if (!release) {
-                    throw new Error('The adapter has no signed Tasker handler to send the project.');
-                }
-                if (hello?.handlerVersion !== release.version) {
-                    throw new Error('Tasker has a newer handler. Use the XML download in the project dialog.');
+                if (!hello || !this.hasBundledProject(hello.projectVersion, hello.handlerVersion)) {
+                    throw new Error(
+                        'The active Tasker handler differs from the bundle. Use the XML download in the project dialog.',
+                    );
                 }
                 return await this.client(device).saveProject();
             } catch (error) {
@@ -629,7 +635,12 @@ export class Tasker extends utils.Adapter {
 
     private async refresh(
         device: Device,
-        { force = false, checkTasks = true, minimumProjectVersion = minProjectVersionForTasks } = {},
+        {
+            force = false,
+            checkTasks = true,
+            minimumProjectVersion = minProjectVersionForTasks,
+            allowProjectFallback = false,
+        } = {},
     ): Promise<Hello | undefined> {
         if (!device.settings.enabled) {
             if (force) {
@@ -645,7 +656,7 @@ export class Tasker extends utils.Adapter {
             if (release && hello.projectVersion < release.minProjectVersion) {
                 throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, release.minProjectVersion);
             }
-            const handler = await this.refreshHandler(device, hello, force);
+            const handler = await this.refreshHandler(device, hello, force, allowProjectFallback);
             if (handler.hello.projectVersion < minimumProjectVersion) {
                 throw new TaskerProjectImportRequiredError(
                     device.id,
@@ -675,12 +686,16 @@ export class Tasker extends utils.Adapter {
         device: Device,
         hello: Hello,
         force: boolean,
+        allowProjectFallback: boolean,
     ): Promise<{ hello: Hello; error?: Error }> {
         const release = this.releaseFor(hello.projectVersion);
         if (!release || hello.handlerVersion >= release.version) {
             return { hello };
         }
         if (release.version <= hello.highestHandlerVersion) {
+            if (allowProjectFallback && this.hasBundledProject(hello.projectVersion, hello.handlerVersion)) {
+                return { hello };
+            }
             return {
                 hello,
                 error: new Error(

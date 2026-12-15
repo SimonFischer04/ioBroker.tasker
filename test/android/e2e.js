@@ -120,17 +120,24 @@ tests.integration(root, {
                 const sent = await progress(project, {});
                 assert.equal(sent.type, 'message');
                 assert.equal(typeof sent.message, 'object', String(sent.message));
-                assert.match(sent.message.en, /Download\/Tasker\.prj\.xml/);
-                assertFileMatches(projectFile, xml);
+                const sentPath = /as (Download\/(?:ioBroker Tasker-[a-zA-Z0-9]{12}\/)?Tasker\.prj\.xml)\.$/.exec(
+                    sent.message.en,
+                );
+                assert(sentPath, sent.message.en);
+                assertFileMatches(`/sdcard/${sentPath[1]}`, xml);
                 const afterSend = await client.hello();
                 assert.equal(afterSend.projectVersion, installedProjectVersion);
                 assert.equal(afterSend.handlerVersion, release.version);
                 await progress(sent);
 
+                adb('shell', 'rm', `'/sdcard/${sentPath[1]}'`);
                 const other = path.join(__dirname, 'Smoke.prj.xml');
                 adb('push', other, projectFile);
-                const alternate = 'Download/Tasker (1).prj.xml';
-                assert.equal(await client.saveProject(), alternate);
+                const alternate = await client.saveProject();
+                assert.match(
+                    alternate,
+                    /^Download\/(?:Tasker \(1\)|ioBroker Tasker-[a-zA-Z0-9]{12}\/Tasker)\.prj\.xml$/,
+                );
                 assert.equal(await client.saveProject(), alternate);
                 assertFileMatches(projectFile, readFileSync(other));
                 assertFileMatches(`/sdcard/${alternate}`, xml);

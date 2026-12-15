@@ -129,17 +129,18 @@ describe('Phone requests', () => {
                 if (read) {
                     return Buffer.from(files.get(read[1])!).toString('base64');
                 }
-                const target = /^target='\/sdcard\/(Download\/[^']+)'/.exec(command);
-                const data = /echo '([A-Za-z0-9+/=]+)' \| base64 -d > "\$tmp"/.exec(command);
+                const target = /^name='([^']+)'$/m.exec(command);
+                const data = /^expected='([A-Za-z0-9+/=]+)'$/m.exec(command);
                 assert(target && data);
-                assert(command.includes('(set -C; : > "$target")'));
-                if (target[1] === competing) {
+                const path = `Download/${target[1]}`;
+                assert(command.includes('ln -T -- "$tmp/Tasker.prj.xml" "$target"'));
+                if (path === competing) {
                     files.set(competing, 'a concurrent download');
                     return 'occupied\n';
                 }
-                assert(!files.has(target[1]));
-                files.set(target[1], Buffer.from(data[1], 'base64').toString('utf8'));
-                return 'saved\n';
+                assert(!files.has(path));
+                files.set(path, Buffer.from(data[1], 'base64').toString('utf8'));
+                return `${target[1]}\n`;
             },
         };
         function send(): void {
@@ -181,7 +182,11 @@ describe('Phone requests', () => {
         }
         const download = mkdtempSync(join(tmpdir(), 'tasker-download-'));
         try {
-            for (const failure of ['base64() { echo partial; return 1; }', 'mv() { return 1; }']) {
+            for (const failure of [
+                'base64() { echo partial; return 1; }',
+                'base64() { echo partial; }',
+                'ln() { return 1; }; mv() { return 1; }',
+            ]) {
                 const context = {
                     handler_mode: 'execute',
                     bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
@@ -198,6 +203,46 @@ describe('Phone requests', () => {
                 assert.equal(Reflect.get(context, 'handler_ready'), '1');
                 assert.deepEqual(readdirSync(download), []);
             }
+        } finally {
+            rmSync(download, { recursive: true, force: true });
+        }
+    });
+
+    it('never touches a concurrent destination file and reuses a complete copy in a project folder', function () {
+        if (process.platform !== 'linux') {
+            this.skip();
+        }
+        const download = mkdtempSync(join(tmpdir(), 'tasker-download-'));
+        try {
+            const existing = join(download, 'Tasker.prj.xml');
+            const send = (): string => {
+                const context = {
+                    handler_mode: 'execute',
+                    bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+                    listFiles: () => readdirSync(download).join('\n'),
+                    shell: (command: string) => {
+                        if (command.includes('ln -T') && !readdirSync(download).includes('Tasker.prj.xml')) {
+                            // Create the destination after listing Downloads, just before publication.
+                            writeFileSync(existing, 'concurrent download', { flag: 'wx' });
+                        }
+                        const localCommand = command.replaceAll('/sdcard/Download', download.replaceAll("'", "'\\''"));
+                        const result = spawnSync('sh', ['-c', `ln() { return 1; }\n${localCommand}`], {
+                            encoding: 'utf8',
+                        });
+                        assert.ifError(result.error);
+                        return result.stdout;
+                    },
+                };
+                runInNewContext(handler, context);
+                assert.equal(Reflect.get(context, 'handler_status'), '200');
+                return JSON.parse(Reflect.get(context, 'handler_body')).projectPath;
+            };
+            const saved = send();
+            assert.match(saved, /^Download\/ioBroker Tasker-\w{12}\/Tasker\.prj\.xml$/);
+            assert.equal(readFileSync(join(download, saved.slice('Download/'.length)), 'utf8'), projectXml);
+            assert.equal(readFileSync(existing, 'utf8'), 'concurrent download');
+            assert.equal(send(), saved);
+            assert.deepEqual(readdirSync(download).sort(), ['Tasker.prj.xml', saved.split('/')[1]].sort());
         } finally {
             rmSync(download, { recursive: true, force: true });
         }

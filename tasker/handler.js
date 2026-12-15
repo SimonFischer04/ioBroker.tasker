@@ -35,12 +35,13 @@ function writeBundledProject() {
             .map(path => path.split('/').pop());
         var occupied = new Set(files.map(name => name.toLowerCase()));
         for (var existing of files) {
-            if (!/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
+            var file = /^ioBroker Tasker-[a-zA-Z0-9]{12}$/.test(existing) ? `${existing}/Tasker.prj.xml` : existing;
+            if (file === existing && !/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
                 continue;
             }
-            var contents = runFileCommand(`base64 < '/sdcard/Download/${existing}'`);
+            var contents = runFileCommand(`base64 < '/sdcard/Download/${file}'`);
             if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
-                return [200, { ok: true, projectPath: `Download/${existing}` }];
+                return [200, { ok: true, projectPath: `Download/${file}` }];
             }
         }
         for (var index = 0; ; index++) {
@@ -48,26 +49,33 @@ function writeBundledProject() {
             if (occupied.has(name.toLowerCase())) {
                 continue;
             }
-            var path = `Download/${name}`;
-            // Decode in a hidden file so partial writes stay out of Tasker's import list.
-            // Android shared storage supports neither hard links nor no-clobber rename.
+            // A hard link publishes the complete XML without replacing an existing entry.
+            // On shared storage without links, publish its uniquely named directory instead.
             var command = [
-                `target='/sdcard/${path}'`,
-                "tmp=$(mktemp '/sdcard/Download/.iobroker-tasker.XXXXXX') || exit 1",
-                'reserved=',
-                'trap \'if [ -e "$tmp" ]; then rm -f -- "$tmp"; [ -z "$reserved" ] || rm -f -- "$target"; fi\' EXIT',
+                "downloads='/sdcard/Download'",
+                `name='${name}'`,
+                'target="$downloads/$name"',
+                'tmp=$(mktemp -d "$downloads/.iobroker-tasker.XXXXXXXXXXXX") || exit 1',
+                'trap \'if [ -n "$tmp" ]; then rm -f -- "$tmp/Tasker.prj.xml"; rmdir -- "$tmp"; fi\' EXIT',
                 "trap 'exit 1' HUP INT TERM",
-                `echo '${projectBase64}' | base64 -d > "$tmp" || exit 1`,
-                'if (set -C; : > "$target") 2>/dev/null; then',
-                '    reserved=1',
-                '    mv -fT -- "$tmp" "$target" && echo saved',
-                'elif [ -e "$target" ]; then',
+                `expected='${projectBase64}'`,
+                'echo "$expected" | base64 -d > "$tmp/Tasker.prj.xml" || exit 1',
+                '[ "$(base64 < "$tmp/Tasker.prj.xml" | tr -d \'\r\n\')" = "$expected" ] || exit 1',
+                'if ln -T -- "$tmp/Tasker.prj.xml" "$target" 2>/dev/null; then',
+                '    echo "$name"',
+                'elif [ -e "$target" ] || [ -L "$target" ]; then',
                 '    echo occupied',
+                'else',
+                '    folder="ioBroker Tasker-${tmp##*.}"',
+                '    if mv -nT -- "$tmp" "$downloads/$folder" && [ ! -e "$tmp" ]; then',
+                '        tmp=',
+                '        echo "$folder/Tasker.prj.xml"',
+                '    fi',
                 'fi',
             ].join('\n');
             var result = String(runFileCommand(command) || '').trim();
-            if (result === 'saved') {
-                return [200, { ok: true, projectPath: path }];
+            if (result === name || /^ioBroker Tasker-[a-zA-Z0-9]{12}\/Tasker\.prj\.xml$/.test(result)) {
+                return [200, { ok: true, projectPath: `Download/${result}` }];
             }
             if (result !== 'occupied') {
                 break;

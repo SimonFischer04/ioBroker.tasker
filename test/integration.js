@@ -86,7 +86,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                 break;
             case 'status':
                 assert.equal(saveProject, true);
-                assert.equal(device.handlerVersion, bundled.version);
+                assert([bundled.version, legacyRelease.version].includes(device.handlerVersion));
                 if (device.saveDelay) {
                     await delay(device.saveDelay);
                 }
@@ -360,14 +360,27 @@ tests.integration(path.join(__dirname, '..'), {
 
                 const findTablet = async () =>
                     (await send('dm:loadDevices')).add.find(card => card.id === tablet.deviceId);
+                tablet.handlerVersion = legacyRelease.version;
+                const rolledBackTasks = await deviceAction(tablet, 'tasks');
+                assert.equal(rolledBackTasks.type, 'message');
+                assert.match(rolledBackTasks.message, /rolled back a handler/);
+                await progress(rolledBackTasks);
+                assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
+                const fallbackProject = await deviceAction(tablet, 'showTaskerProject');
+                assert.equal(fallbackProject.form.buttons[0].label.de, 'Ans Handy senden');
+                const sentFromFallback = await progress(fallbackProject, { data: {} });
+                assert.match(sentFromFallback.message.de, /Download\/Tasker\.prj\.xml/);
+                await progress(sentFromFallback);
+                assert.equal(tablet.updateAttempts, 2);
+                assert.equal(tablet.sentProjects, 4);
                 assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 tablet.handlerVersion = release.version + 1;
                 tablet.highestHandlerVersion = tablet.handlerVersion;
                 const differentHandler = await deviceAction(tablet, 'sendTaskerProject');
                 assert.equal(differentHandler.type, 'message');
-                assert.match(differentHandler.message, /Tasker has a newer handler/);
+                assert.match(differentHandler.message, /active Tasker handler differs from the bundle/);
                 await progress(differentHandler);
-                assert.equal(tablet.sentProjects, 3);
+                assert.equal(tablet.sentProjects, 4);
                 assert(!(await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 tablet.handlerVersion = release.version;
                 tablet.highestHandlerVersion = release.version;

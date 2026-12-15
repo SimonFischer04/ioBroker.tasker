@@ -219,7 +219,12 @@ export class TaskerClient {
     async saveProject(): Promise<string> {
         // Allow time for Tasker to dispatch the request and reply after the file operation.
         const { projectPath } = await this.request('status', { saveProject: true }, 15_000);
-        if (typeof projectPath !== 'string' || !/^Download\/Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(projectPath)) {
+        if (
+            typeof projectPath !== 'string' ||
+            !/^Download\/(?:Tasker(?: \([1-9]\d*\))?|ioBroker Tasker-[a-zA-Z0-9]{12}\/Tasker)\.prj\.xml$/i.test(
+                projectPath,
+            )
+        ) {
             throw new Error('Tasker did not confirm where it saved the project.');
         }
         return projectPath;
