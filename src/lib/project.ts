@@ -5,6 +5,15 @@ export const taskerProjectVersion = project.version;
 export const taskerProjectDownloadUrl = '/adapter/tasker/Tasker.prj.xml';
 export type ProjectNotice = '' | 'update' | 'appUpdates' | 'handler' | 'protocol' | 'adapter';
 
+export class TaskerProjectImportRequiredError extends Error {
+    constructor(
+        public readonly installedVersion: number,
+        requiredVersion: number,
+    ) {
+        super(`Import Tasker project v${requiredVersion} before updating its handler.`);
+    }
+}
+
 export function projectNotice(hello: Hello, release?: Release): ProjectNotice {
     if (hello.protocolVersion > protocolVersion) {
         return 'adapter';

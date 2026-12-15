@@ -8,11 +8,14 @@ import type {
 } from '@iobroker/dm-utils';
 import type { Tasker } from './adapter';
 import { directReleaseIndex } from './app-updates';
-import { taskerProjectDownloadUrl, taskerProjectVersion } from './project';
+import { TaskerProjectImportRequiredError, taskerProjectDownloadUrl, taskerProjectVersion } from './project';
 import { deviceUrl, taskId, tokenPattern } from './protocol';
 import type { Endpoint } from './protocol';
 
 const tr = (en: string, de: string): { en: string; de: string } => ({ en, de });
+
+const downloadLink = (href: string, label: ioBroker.StringOrTranslated): ConfigItemAny =>
+    ({ type: 'staticLink', href, label, target: '_blank', newLine: true }) as unknown as ConfigItemAny;
 
 const projectReasons = {
     update: tr('A newer Tasker project is available.', 'Ein neueres Tasker-Projekt ist verfügbar.'),
@@ -373,16 +376,59 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             );
             return;
         }
-        const reason = projectReasons[project.notice];
-        await this.showDownload(
-            ctx,
-            tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
-            taskerProjectDownloadUrl,
-            `Tasker.prj.xml · v${taskerProjectVersion}`,
-            tr(
-                `Installed project v${project.version}, bundled v${taskerProjectVersion}. ${reason.en} Import the XML and replace the ioBroker project.`,
-                `Installiertes Projekt v${project.version}, mitgeliefert v${taskerProjectVersion}. ${reason.de} Die XML-Datei importieren und das ioBroker-Projekt ersetzen.`,
-            ),
+        await this.showProjectImport(ctx, project.version, projectReasons[project.notice]);
+    }
+
+    private async showProjectImport(
+        ctx: ActionContext,
+        installedVersion: number,
+        reason: { en: string; de: string },
+    ): Promise<void> {
+        await ctx.showForm(
+            {
+                type: 'panel',
+                items: {
+                    reason: {
+                        type: 'staticText',
+                        text: tr(
+                            `Installed project v${installedVersion}, bundled v${taskerProjectVersion}. ${reason.en}`,
+                            `Installiertes Projekt v${installedVersion}, mitgeliefert v${taskerProjectVersion}. ${reason.de}`,
+                        ),
+                    },
+                    download: downloadLink(
+                        taskerProjectDownloadUrl,
+                        tr(
+                            `Download Tasker.prj.xml (v${taskerProjectVersion})`,
+                            `Tasker.prj.xml (v${taskerProjectVersion}) herunterladen`,
+                        ),
+                    ),
+                    importProject: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '1. In Tasker, long-press a project tab and choose Import Project. Select the XML and replace the ioBroker project. If the file is missing from the list, move it to Tasker/projects.',
+                            '1. In Tasker einen Projektreiter lange drücken und Import Project wählen. Die XML auswählen und das ioBroker-Projekt ersetzen. Falls die Datei in der Liste fehlt, nach Tasker/projects verschieben.',
+                        ),
+                    },
+                    setup: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '2. Enable the ioBroker HTTP profile and run ioBroker Setup.',
+                            '2. Das Profil ioBroker HTTP aktivieren und ioBroker Setup ausführen.',
+                        ),
+                    },
+                    reload: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '3. Return to this device in ioBroker and choose Load tasks.',
+                            '3. In ioBroker zu diesem Gerät zurückkehren und Tasks laden wählen.',
+                        ),
+                    },
+                },
+            },
+            { title: tr('Tasker project update', 'Tasker-Projekt aktualisieren'), buttons: ['close'] },
         );
     }
 
@@ -391,15 +437,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
         title: ioBroker.StringOrTranslated,
         href: string,
         label: ioBroker.StringOrTranslated,
-        reason?: ioBroker.StringOrTranslated,
     ): Promise<void> {
         await ctx.showForm(
             {
                 type: 'panel',
-                items: {
-                    ...(reason && { reason: { type: 'staticText', text: reason } }),
-                    download: { type: 'staticLink', href, label } as unknown as ConfigItemAny,
-                },
+                items: { download: downloadLink(href, label) },
             },
             { title, buttons: ['close'] },
         );
@@ -410,7 +452,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             await action();
             return true;
         } catch (error) {
-            await ctx.showMessage(error instanceof Error ? error.message : String(error));
+            if (error instanceof TaskerProjectImportRequiredError) {
+                await this.showProjectImport(ctx, error.installedVersion, projectReasons.handler);
+            } else {
+                await ctx.showMessage(error instanceof Error ? error.message : String(error));
+            }
             return false;
         }
     }

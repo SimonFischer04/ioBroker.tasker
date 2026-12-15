@@ -4,7 +4,13 @@ import type {} from './adapter-config';
 import { TaskerDeviceManagement } from './device-management';
 import { getAdapterHelp } from './help';
 import { fetchDirectRelease, hasNewerTaskerApp, type TaskerAppRelease } from './app-updates';
-import { needsProjectReimport, projectNotice, taskerProjectVersion, type ProjectNotice } from './project';
+import {
+    needsProjectReimport,
+    projectNotice,
+    TaskerProjectImportRequiredError,
+    taskerProjectVersion,
+    type ProjectNotice,
+} from './project';
 import {
     deviceIdPattern,
     isRecord,
@@ -624,9 +630,7 @@ export class Tasker extends utils.Adapter {
         if (hello.projectVersion < release.minProjectVersion) {
             return {
                 hello,
-                error: new Error(
-                    `Import Tasker project v${release.minProjectVersion} from the device's Project indicator, then load the tasks again.`,
-                ),
+                error: new TaskerProjectImportRequiredError(hello.projectVersion, release.minProjectVersion),
             };
         }
         if (!force && device.online && Date.now() < device.nextHandlerCheck) {

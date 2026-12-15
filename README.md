@@ -31,7 +31,7 @@ Control Android devices with Tasker over the local network. One ioBroker instanc
 
 The bearer token authorizes commands at the Tasker endpoint. The Device Manager selection controls which task buttons ioBroker exposes.
 
-Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. Open the **Project** indicator on the device card to download the project, import it in Tasker, and replace the **ioBroker** project. Enable the **ioBroker HTTP** profile and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
+Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. The device's update dialog provides the XML download and import steps. In Tasker, replace the **ioBroker** project, enable the **ioBroker HTTP** profile, and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
 
 ## Data points
 

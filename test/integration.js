@@ -286,9 +286,20 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => (await value(tablet, 'info.projectReimportRequired')) === true,
                     'tablet did not report the required project reimport',
                 );
-                const oldProject = await deviceAction(tablet, 'tasks');
-                assert.equal(oldProject.type, 'message');
-                assert.match(JSON.stringify(oldProject.message), /Import Tasker project v\d+/);
+                for (const action of ['update', 'tasks', 'showTaskerProject']) {
+                    const oldProject = await deviceAction(tablet, action);
+                    assert.equal(oldProject.type, 'form', oldProject.message);
+                    const items = oldProject.form.schema.items;
+                    assert.deepEqual(oldProject.form.buttons, ['close']);
+                    assert.equal(items.download.type, 'staticLink');
+                    assert.equal(items.download.href, '/adapter/tasker/Tasker.prj.xml');
+                    assert.equal(items.download.target, '_blank');
+                    assert.match(items.reason.text.en, /Installed project v1/);
+                    assert.match(items.importProject.text.en, /Import Project/);
+                    assert.match(items.setup.text.de, /ioBroker Setup/);
+                    assert.match(items.reload.text.de, /Tasks laden/);
+                    assert.equal((await progress(oldProject)).result?.refresh, 'none');
+                }
                 assert.equal(tablet.updateAttempts, 0);
                 tablet.projectVersion = taskerProjectVersion;
                 assert.equal((await deviceAction(tablet, 'update')).result?.refresh, 'devices');
