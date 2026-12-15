@@ -21,21 +21,6 @@ const handlerFor = (legacy: boolean): string =>
 const handler = handlerFor(false);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
 const token = 'ab'.repeat(32);
-const deviceId = '5861dc5a-30d6-4df1-b90d-524102feb258';
-
-function runningProject(projectVersion: number): {
-    global: (name: string) => string;
-    shell: (command: string) => string;
-} {
-    const globals: Record<string, string> = { IoBrokerToken: token, IoBrokerDeviceId: deviceId, SCREEN: 'on' };
-    return {
-        global: name => globals[name],
-        shell: command => {
-            assert(command.endsWith('127.0.0.1 1821'));
-            return `HTTP/1.0 200 OK\r\n\r\n${JSON.stringify({ ok: true, deviceId, protocolVersion: 1, projectVersion })}`;
-        },
-    };
-}
 
 describe('Phone requests', () => {
     it('passes an authenticated operation to the loader', () => {
@@ -79,7 +64,6 @@ describe('Phone requests', () => {
             [{ op: 'run', task: 'Missing task' }, '404', ''],
         ] as const) {
             const context = {
-                ...runningProject(2),
                 handler_mode: 'execute',
                 bridge_request: JSON.stringify(request),
                 bridge_tasks: [...tasks, '', 'ioBroker Dispatch', 'ioBroker Setup'],
@@ -105,28 +89,27 @@ describe('Phone requests', () => {
     });
 
     it('keeps the original project v1 HTTP task and status behavior', () => {
+        const legacyHandler = handlerFor(true);
         const oldTask = 'ioBroker: Existing automation';
-        for (const activeHandler of [handlerFor(true), handler]) {
-            for (const [request, status, expectedTask] of [
-                [{ op: 'status' }, '200', ''],
-                [{ op: 'listTasks' }, '200', ''],
-                [{ op: 'run', task: 'Night mode' }, '404', ''],
-                [{ op: 'run', task: oldTask }, '200', oldTask],
-            ] as const) {
-                const context = {
-                    ...runningProject(1),
-                    handler_mode: 'execute',
-                    bridge_request: JSON.stringify(request),
-                    bridge_tasks: ['Night mode', oldTask, 'ioBroker: '],
-                };
-                runInNewContext(activeHandler, context);
-                assert.equal(Reflect.get(context, 'handler_status'), status);
-                assert.equal(Reflect.get(context, 'handler_task'), expectedTask);
-                if (request.op === 'listTasks') {
-                    assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, [oldTask]);
-                } else if (request.op === 'status') {
-                    assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, display: true });
-                }
+        for (const [request, status, expectedTask] of [
+            [{ op: 'status' }, '200', ''],
+            [{ op: 'listTasks' }, '200', ''],
+            [{ op: 'run', task: 'Night mode' }, '404', ''],
+            [{ op: 'run', task: oldTask }, '200', oldTask],
+        ] as const) {
+            const context = {
+                handler_mode: 'execute',
+                bridge_request: JSON.stringify(request),
+                bridge_tasks: ['Night mode', oldTask, 'ioBroker: '],
+                global: () => 'on',
+            };
+            runInNewContext(legacyHandler, context);
+            assert.equal(Reflect.get(context, 'handler_status'), status);
+            assert.equal(Reflect.get(context, 'handler_task'), expectedTask);
+            if (request.op === 'listTasks') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, [oldTask]);
+            } else if (request.op === 'status') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, display: true });
             }
         }
     });

@@ -133,10 +133,8 @@ export class Tasker extends utils.Adapter {
         return this.releases[projectVersion === 1 ? 'legacy' : 'current'];
     }
 
-    private hasBundledProject(projectVersion: number, handlerVersion: number): boolean {
-        return Object.values(this.releases).some(
-            release => release.version === handlerVersion && projectVersion >= release.minProjectVersion,
-        );
+    private hasBundledProject(handlerVersion: number): boolean {
+        return Object.values(this.releases).some(release => release.version === handlerVersion);
     }
 
     availableHandlerVersion(id: string): string | undefined {
@@ -415,11 +413,11 @@ export class Tasker extends utils.Adapter {
             device.project &&
             device.project.notice !== 'protocol' &&
             device.project.notice !== 'adapter' &&
-            release &&
-            device.project.version >= release.minProjectVersion &&
             device.handler &&
-            (this.hasBundledProject(device.project.version, device.handler.active) ||
-                device.handler.highest < release.version)
+            (this.hasBundledProject(device.handler.active) ||
+                (release &&
+                    device.project.version >= release.minProjectVersion &&
+                    device.handler.highest < release.version))
         );
     }
 
@@ -433,7 +431,7 @@ export class Tasker extends utils.Adapter {
                 allowProjectFallback: true,
             });
             try {
-                if (!hello || !this.hasBundledProject(hello.projectVersion, hello.handlerVersion)) {
+                if (!hello || !this.hasBundledProject(hello.handlerVersion)) {
                     throw new Error(
                         'The active Tasker handler differs from the bundle. Use the XML download in the project dialog.',
                     );
@@ -693,7 +691,7 @@ export class Tasker extends utils.Adapter {
             return { hello };
         }
         if (release.version <= hello.highestHandlerVersion) {
-            if (allowProjectFallback && this.hasBundledProject(hello.projectVersion, hello.handlerVersion)) {
+            if (allowProjectFallback && this.hasBundledProject(hello.handlerVersion)) {
                 return { hello };
             }
             return {
@@ -718,6 +716,13 @@ export class Tasker extends utils.Adapter {
         } catch (error) {
             if (error instanceof TaskerConnectionError) {
                 throw error;
+            }
+            if (allowProjectFallback) {
+                hello = await this.readHello(device);
+                await this.recordHello(device, hello);
+                if (this.hasBundledProject(hello.handlerVersion)) {
+                    return { hello };
+                }
             }
             return { hello, error: error instanceof Error ? error : new Error(errorMessage(error)) };
         }

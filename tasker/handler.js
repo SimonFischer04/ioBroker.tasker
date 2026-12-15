@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global bridge_request, bridge_tasks, handler_mode, http_request_headers, listFiles, shell */
+/* global bridge_request, bridge_tasks, handler_mode, listFiles, shell */
 var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
@@ -7,50 +7,15 @@ var handler_task = '';
 var bridgeTaskNames = ['ioBroker Dispatch', 'ioBroker Setup'];
 var legacyProject = '@@TASKER_LEGACY_PROJECT@@' === 'true';
 
-function legacyTask(name) {
-    return name.startsWith('ioBroker: ') && name.length > 'ioBroker: '.length;
-}
-
-function availableTasks() {
+function listTasks() {
     var tasks = typeof bridge_tasks !== 'undefined' && Array.isArray(bridge_tasks) ? bridge_tasks : [];
-    return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
-}
-
-function supportsNamedTasks() {
-    if (legacyProject || handler_mode === 'selfTest') {
-        return !legacyProject;
-    }
-    // Reimporting a project keeps the active handler on disk. Ask the running
-    // HTTP profile for its project version before allowing arbitrary task names.
-    var token = String(global('IoBrokerToken') || '');
-    var deviceId = String(global('IoBrokerDeviceId') || '');
-    if (!/^[a-f0-9]{64}$/.test(token) || !deviceId) {
-        return false;
-    }
-    var ports = new Set();
-    var headers =
-        typeof http_request_headers !== 'undefined' && Array.isArray(http_request_headers) ? http_request_headers : [];
-    for (var header of headers) {
-        var host = /^host:\s*\S+:(\d{1,5})\s*$/i.exec(header);
-        if (host && Number(host[1]) > 0 && Number(host[1]) <= 65535) {
-            ports.add(Number(host[1]));
-            break;
-        }
-    }
-    ports.add(1821);
-    for (var port of ports) {
-        try {
-            var request = `POST /iobroker HTTP/1.0\\r\\nHost: localhost\\r\\nAuthorization: Bearer ${token}\\r\\nContent-Type: application/json\\r\\nContent-Length: 14\\r\\nConnection: close\\r\\n\\r\\n{"op":"hello"}`;
-            var response = String(shell(`printf '${request}' | nc -w 1 -W 2 127.0.0.1 ${port}`, false, 3) || '');
-            var hello = JSON.parse(response.split(/\r?\n\r?\n/)[1]);
-            if (hello.ok && hello.protocolVersion === 1 && hello.deviceId === deviceId) {
-                return hello.projectVersion >= 2;
-            }
-        } catch {
-            // An unrecognized response cannot authorize an arbitrary task name.
-        }
-    }
-    return false;
+    return tasks.filter(
+        name =>
+            typeof name === 'string' &&
+            name.trim() &&
+            !bridgeTaskNames.includes(name) &&
+            (!legacyProject || (name.startsWith('ioBroker: ') && name.length > 'ioBroker: '.length)),
+    );
 }
 
 function writeBundledProject() {
@@ -128,7 +93,7 @@ function handle(request) {
             if (request.saveProject === true) {
                 return writeBundledProject();
             }
-            if (!supportsNamedTasks()) {
+            if (legacyProject) {
                 var screen = String(global('SCREEN'));
                 return screen === 'on' || screen === 'off'
                     ? [200, { ok: true, display: screen === 'on' }]
@@ -136,16 +101,10 @@ function handle(request) {
             }
             return [200, { ok: true }];
         }
-        case 'listTasks': {
-            var tasks = availableTasks();
-            return [200, { ok: true, tasks: supportsNamedTasks() ? tasks : tasks.filter(legacyTask) }];
-        }
+        case 'listTasks':
+            return [200, { ok: true, tasks: listTasks() }];
         case 'run':
-            if (
-                typeof request.task !== 'string' ||
-                !availableTasks().includes(request.task) ||
-                (!legacyTask(request.task) && !supportsNamedTasks())
-            ) {
+            if (typeof request.task !== 'string' || !listTasks().includes(request.task)) {
                 return [404, { ok: false, error: 'Task is missing or reserved for the ioBroker project.' }];
             }
             handler_task = request.task;
