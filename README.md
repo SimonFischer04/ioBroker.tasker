@@ -33,6 +33,8 @@ The bearer token authorizes commands at the Tasker endpoint. The Device Manager 
 
 Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. The device's update dialog provides the XML download and import steps. In Tasker, replace the **ioBroker** project, enable the **ioBroker HTTP** profile, and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
 
+With project v2, **Send to phone** saves the bundled XML in Android's **Downloads** folder using the signed handler. ioBroker reports the filename. Tasker needs file access to Downloads. Open the saved file in Tasker when you want to import it.
+
 ## Data points
 
 Device IDs remain stable when their name or network address changes. Each device has the following states under `tasker.0.devices.<deviceId>`.

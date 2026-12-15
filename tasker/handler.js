@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global bridge_request, bridge_tasks, handler_mode */
+/* global bridge_request, bridge_tasks, handler_mode, listFiles, readFile, writeFile */
 var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
@@ -11,10 +11,36 @@ function listTasks() {
     return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
 }
 
+function saveProject() {
+    var projectXml = '@@TASKER_PROJECT_XML@@';
+    try {
+        var files = String(listFiles('Download', true) || '')
+            .split(/\r?\n/)
+            .map(path => path.split('/').pop());
+        for (var index = 0; index <= files.length; index++) {
+            var name = index === 0 ? 'Tasker.prj.xml' : `Tasker (${index}).prj.xml`;
+            var path = `Download/${name}`;
+            if (files.includes(name)) {
+                if (readFile(path) === projectXml) {
+                    return [200, { ok: true, projectPath: path }];
+                }
+            } else {
+                if (writeFile(path, projectXml, false)) {
+                    return [200, { ok: true, projectPath: path }];
+                }
+                break;
+            }
+        }
+    } catch {
+        // A storage error must not trigger a rollback of the active handler.
+    }
+    return [403, { ok: false, error: 'Tasker could not save the project in Downloads. Check its file access.' }];
+}
+
 function handle(request) {
     switch (request.op) {
         case 'status':
-            return [200, { ok: true }];
+            return request.saveProject === true ? saveProject() : [200, { ok: true }];
         case 'listTasks':
             return [200, { ok: true, tasks: listTasks() }];
         case 'run':

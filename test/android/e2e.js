@@ -89,6 +89,34 @@ tests.integration(root, {
                     async () => (await state('info.handlerVersion'))?.val === String(release.version),
                     'Tasker did not activate the signed handler',
                 );
+
+                const projectFile = '/sdcard/Download/Tasker.prj.xml';
+                const xml = readFileSync(path.join(root, 'admin', 'Tasker.prj.xml'), 'utf8');
+                await assert.rejects(
+                    new TaskerClient({ ...endpoint, token: '00'.repeat(32) }).saveProject(),
+                    /rejected.*token/,
+                );
+                const project = await send('dm:deviceAction', {
+                    deviceId: hello.deviceId,
+                    actionId: 'showTaskerProject',
+                });
+                assert.equal(project.type, 'form');
+                assert.equal(project.form.buttons[0].label.en, 'Send to phone');
+                const sent = await progress(project, {});
+                assert.equal(sent.type, 'message');
+                assert.match(sent.message.en, /Download\/Tasker\.prj\.xml/);
+                assert.equal(adb('shell', 'cat', projectFile), xml);
+                assert.equal((await client.hello()).projectVersion, hello.projectVersion);
+                await progress(sent);
+
+                const other = path.join(__dirname, 'Smoke.prj.xml');
+                adb('push', other, projectFile);
+                const alternate = 'Download/Tasker (1).prj.xml';
+                assert.equal(await client.saveProject(), alternate);
+                assert.equal(await client.saveProject(), alternate);
+                assert.equal(adb('shell', 'cat', projectFile), readFileSync(other, 'utf8'));
+                assert.equal(adb('shell', 'cat', `'/sdcard/${alternate}'`), xml);
+
                 const available = await client.listTasks();
                 assert([marker, unselectedTask].every(name => available.includes(name)));
                 assert(!available.includes('ioBroker Setup'));

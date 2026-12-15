@@ -16,6 +16,7 @@ const tr = (en: string, de: string): { en: string; de: string } => ({ en, de });
 
 const downloadLink = (href: string, label: ioBroker.StringOrTranslated): ConfigItemAny =>
     ({ type: 'staticLink', href, label, target: '_blank', newLine: true }) as unknown as ConfigItemAny;
+const sendProjectLabel = tr('Send to phone', 'Ans Handy senden');
 
 const projectReasons = {
     update: tr('A newer Tasker project is available.', 'Ein neueres Tasker-Projekt ist verfügbar.'),
@@ -237,6 +238,15 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.retryUpdate(id)),
                     },
                     {
+                        id: 'sendTaskerProject',
+                        title: sendProjectLabel,
+                        description: tr(
+                            'Save the Tasker project in Downloads',
+                            'Das Tasker-Projekt in Downloads speichern',
+                        ),
+                        handler: (_device, ctx) => this.refresh(ctx, () => this.sendProject(ctx, id)),
+                    },
+                    {
                         id: 'delete',
                         description: tr('Remove device', 'Gerät entfernen'),
                         handler: async (_device, ctx) => {
@@ -363,28 +373,36 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
 
     private async showProject(ctx: ActionContext, id: string): Promise<void> {
         const project = this.adapter.getProjectStatus(id);
-        if (!project?.notice || project.notice === 'adapter') {
+        if (!project || project.notice === 'adapter') {
             await ctx.showMessage(
                 project?.notice === 'adapter'
                     ? projectReasons.adapter
-                    : project
-                      ? tr('The project is current.', 'Das Tasker-Projekt ist aktuell.')
-                      : tr(
-                            'Waiting for the device to report its project version.',
-                            'Das Gerät muss seine Projektversion noch melden.',
-                        ),
+                    : tr(
+                          'Waiting for the device to report its project version.',
+                          'Das Gerät muss seine Projektversion noch melden.',
+                      ),
             );
             return;
         }
-        await this.showProjectImport(ctx, project.version, projectReasons[project.notice]);
+        const reason = project.notice
+            ? projectReasons[project.notice]
+            : tr('The project is current.', 'Das Tasker-Projekt ist aktuell.');
+        const send = this.adapter.canSendProject(id) ? () => this.sendProject(ctx, id) : undefined;
+        await this.showProjectImport(ctx, project.version, reason, send);
+    }
+
+    private async sendProject(ctx: ActionContext, id: string): Promise<void> {
+        const path = await this.adapter.sendProject(id);
+        await ctx.showMessage(tr(`Saved on the phone as ${path}.`, `Auf dem Handy unter ${path} gespeichert.`));
     }
 
     private async showProjectImport(
         ctx: ActionContext,
         installedVersion: number,
         reason: { en: string; de: string },
+        send?: () => Promise<void>,
     ): Promise<void> {
-        await ctx.showForm(
+        const result = await ctx.showForm(
             {
                 type: 'panel',
                 items: {
@@ -428,8 +446,20 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     },
                 },
             },
-            { title: tr('Tasker project update', 'Tasker-Projekt aktualisieren'), buttons: ['close'] },
+            {
+                title: tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
+                ...(send
+                    ? {
+                          data: {},
+                          ignoreApplyDisabled: true,
+                          buttons: [{ type: 'apply', label: sendProjectLabel }, 'close'],
+                      }
+                    : { buttons: ['close'] }),
+            },
         );
+        if (result && send) {
+            await send();
+        }
     }
 
     private async showDownload(

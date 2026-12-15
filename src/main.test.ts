@@ -11,7 +11,10 @@ import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
 
 const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
-const handler = readFileSync(join(directory, 'handler.js'), 'utf8');
+const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml'), 'utf8');
+const handler = readFileSync(join(directory, 'handler.js'), 'utf8').replace("'@@TASKER_PROJECT_XML@@'", () =>
+    JSON.stringify(projectXml),
+);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
 const token = 'ab'.repeat(32);
 
@@ -79,6 +82,46 @@ describe('Phone requests', () => {
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
         assert.equal(Reflect.get(context, 'handler_task'), '');
+    });
+
+    it('saves only the signed project and preserves different files in Downloads', () => {
+        const existing = 'Download/Tasker.prj.xml';
+        const expected = 'Download/Tasker (1).prj.xml';
+        const files = new Map([[existing, 'another project']]);
+        const context = {
+            handler_mode: 'execute',
+            bridge_request: JSON.stringify({ op: 'status', saveProject: true, path: 'other.xml', xml: 'other' }),
+            listFiles: () => [...files.keys()].map(path => `/sdcard/${path}`).join('\n'),
+            readFile: (path: string) => files.get(path),
+            writeFile: (path: string, value: string) => {
+                assert(!files.has(path));
+                files.set(path, value);
+                return true;
+            },
+        };
+        for (let attempt = 0; attempt < 2; attempt++) {
+            runInNewContext(handler, context);
+            assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, projectPath: expected });
+            assert.deepEqual(
+                [...files],
+                [
+                    [existing, 'another project'],
+                    [expected, projectXml],
+                ],
+            );
+        }
+    });
+
+    it('reports a file access failure without marking the signed handler broken', () => {
+        const context = {
+            handler_mode: 'execute',
+            bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+            listFiles: () => '',
+            writeFile: () => false,
+        };
+        runInNewContext(handler, context);
+        assert.equal(Reflect.get(context, 'handler_status'), '403');
+        assert.equal(Reflect.get(context, 'handler_ready'), '1');
     });
 
     it('uses the Tasker error variable in the reply after running a task', () => {

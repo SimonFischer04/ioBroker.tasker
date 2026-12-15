@@ -393,6 +393,29 @@ export class Tasker extends utils.Adapter {
         await this.enqueue(device, () => this.refresh(device, true));
     }
 
+    canSendProject(id: string): boolean {
+        const device = this.getDevice(id);
+        return !!(
+            device.settings.enabled &&
+            device.project &&
+            this.release &&
+            device.project.version >= this.release.minProjectVersion
+        );
+    }
+
+    async sendProject(id: string): Promise<string> {
+        const device = this.getDevice(id);
+        return this.enqueue(device, async () => {
+            await this.refresh(device, true, false);
+            try {
+                return await this.client(device).saveProject();
+            } catch (error) {
+                await this.recordDeviceError(device, error, true);
+                throw error;
+            }
+        });
+    }
+
     async listTasks(id: string): Promise<string[]> {
         const device = this.getDevice(id);
         return this.enqueue(device, () => this.loadTaskChoices(device));

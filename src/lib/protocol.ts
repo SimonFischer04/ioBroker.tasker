@@ -213,6 +213,15 @@ export class TaskerClient {
         return Array.from(new Set<string>(tasks)).sort((a, b) => a.localeCompare(b));
     }
 
+    async saveProject(): Promise<string> {
+        // Project v2 forwards status requests to the signed handler, including optional fields.
+        const { projectPath } = await this.request('status', { saveProject: true });
+        if (typeof projectPath !== 'string' || !/^Download\/Tasker(?: \([1-9]\d*\))?\.prj\.xml$/.test(projectPath)) {
+            throw new Error('Tasker did not confirm where it saved the project.');
+        }
+        return projectPath;
+    }
+
     async run(task: string): Promise<void> {
         await this.request('run', { task }, 35_000);
     }
