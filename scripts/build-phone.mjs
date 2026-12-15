@@ -194,7 +194,9 @@ if (releaseBuild) {
 
 function renderHandler(source, readProject) {
     return Buffer.from(
-        source.toString('utf8').replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(readProject())),
+        source
+            .toString('utf8')
+            .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(readProject()).toString('base64'))),
     );
 }
 

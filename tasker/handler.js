@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global bridge_request, bridge_tasks, handler_mode, listFiles, readFile, writeFile */
+/* global bridge_request, bridge_tasks, handler_mode, listFiles, shell */
 var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
@@ -12,24 +12,31 @@ function listTasks() {
 }
 
 function writeBundledProject() {
-    var projectXml = '@@TASKER_PROJECT_XML@@';
+    var projectBase64 = '@@TASKER_PROJECT_XML@@';
     try {
-        var files = String(listFiles('Download', true) || '')
-            .split(/\r?\n/)
-            .map(path => path.split('/').pop());
-        for (var index = 0; index <= files.length; index++) {
-            var name = index === 0 ? 'Tasker.prj.xml' : `Tasker (${index}).prj.xml`;
-            var path = `Download/${name}`;
-            if (files.includes(name)) {
-                if (readFile(path) === projectXml) {
-                    return [200, { ok: true, projectPath: path }];
-                }
-            } else {
-                if (writeFile(path, projectXml, false)) {
-                    return [200, { ok: true, projectPath: path }];
-                }
-                break;
+        var files = new Set(
+            String(listFiles('Download', true) || '')
+                .split(/\r?\n/)
+                .map(path => path.split('/').pop()),
+        );
+        for (var existing of files) {
+            if (!/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/.test(existing)) {
+                continue;
             }
+            var contents = shell(`base64 < '/sdcard/Download/${existing}'`, false, 5);
+            if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
+                return [200, { ok: true, projectPath: `Download/${existing}` }];
+            }
+        }
+        var name = 'Tasker.prj.xml';
+        for (var index = 1; files.has(name); index++) {
+            name = `Tasker (${index}).prj.xml`;
+        }
+        var path = `Download/${name}`;
+        // Tasker's Write File action expands its percent variables in plain XML.
+        var saved = shell(`set -C; echo '${projectBase64}' | base64 -d > '/sdcard/${path}' && echo saved`, false, 5);
+        if (typeof saved === 'string' && saved.trim() === 'saved') {
+            return [200, { ok: true, projectPath: path }];
         }
     } catch {
         // A storage error must not trigger a rollback of the active handler.

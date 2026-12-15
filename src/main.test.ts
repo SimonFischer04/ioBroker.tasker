@@ -13,7 +13,7 @@ const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
 const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml'), 'utf8');
 const handler = readFileSync(join(directory, 'handler.js'), 'utf8').replace("'@@TASKER_PROJECT_XML@@'", () =>
-    JSON.stringify(projectXml),
+    JSON.stringify(Buffer.from(projectXml).toString('base64')),
 );
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
 const token = 'ab'.repeat(32);
@@ -92,26 +92,39 @@ describe('Phone requests', () => {
             handler_mode: 'execute',
             bridge_request: JSON.stringify({ op: 'status', saveProject: true, path: 'other.xml', xml: 'other' }),
             listFiles: () => [...files.keys()].map(path => `/sdcard/${path}`).join('\n'),
-            readFile: (path: string) => files.get(path),
-            writeFile: (path: string, value: string) => {
-                assert(!files.has(path));
-                files.set(path, value);
-                return true;
+            shell: (command: string, root: boolean) => {
+                assert.equal(root, false);
+                const read = /^base64 < '\/sdcard\/(Download\/[^']+)'$/.exec(command);
+                if (read) {
+                    return Buffer.from(files.get(read[1])!).toString('base64');
+                }
+                const write =
+                    /^set -C; echo '([A-Za-z0-9+/=]+)' \| base64 -d > '\/sdcard\/(Download\/[^']+)' && echo saved$/.exec(
+                        command,
+                    );
+                assert(write);
+                assert(!files.has(write[2]));
+                files.set(write[2], Buffer.from(write[1], 'base64').toString('utf8'));
+                return 'saved\n';
             },
         };
-        // Tasker can expose request fields as locals when running the handler.
-        for (let attempt = 0; attempt < 2; attempt++) {
+        function send(): void {
+            // Tasker can expose request fields as locals when running the handler.
             const execution = { ...context };
             runInNewContext(`const saveProject = true;\n${handler}`, execution);
             assert.deepEqual(JSON.parse(Reflect.get(execution, 'handler_body')), { ok: true, projectPath: expected });
-            assert.deepEqual(
-                [...files],
-                [
-                    [existing, 'another project'],
-                    [expected, projectXml],
-                ],
-            );
         }
+        send();
+        assert.deepEqual(
+            [...files],
+            [
+                [existing, 'another project'],
+                [expected, projectXml],
+            ],
+        );
+        files.delete(existing);
+        send();
+        assert.deepEqual([...files], [[expected, projectXml]]);
     });
 
     it('reports a file access failure without marking the signed handler broken', () => {
@@ -119,7 +132,7 @@ describe('Phone requests', () => {
             handler_mode: 'execute',
             bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
             listFiles: () => '',
-            writeFile: () => false,
+            shell: () => undefined,
         };
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_status'), '403');

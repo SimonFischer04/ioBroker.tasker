@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -20,6 +21,12 @@ const unselectedTask = 'Smoke unselected task';
 
 function adb(...args) {
     return execFileSync('adb', ['-s', serial, ...args], { timeout: 15_000, encoding: 'utf8' });
+}
+
+function assertFileMatches(file, expected) {
+    const received = execFileSync('adb', ['-s', serial, 'exec-out', 'cat', `'${file}'`], { timeout: 15_000 });
+    const sha256 = value => createHash('sha256').update(value).digest('hex');
+    assert.equal(sha256(received), sha256(expected), `Unexpected contents in ${file}`);
 }
 
 function hasTaskerFile(name) {
@@ -91,7 +98,7 @@ tests.integration(root, {
                 );
 
                 const projectFile = '/sdcard/Download/Tasker.prj.xml';
-                const xml = readFileSync(path.join(root, 'admin', 'Tasker.prj.xml'), 'utf8');
+                const xml = readFileSync(path.join(root, 'admin', 'Tasker.prj.xml'));
                 await assert.rejects(
                     new TaskerClient({ ...endpoint, token: '00'.repeat(32) }).saveProject(),
                     /rejected.*token/,
@@ -106,7 +113,7 @@ tests.integration(root, {
                 assert.equal(sent.type, 'message');
                 assert.equal(typeof sent.message, 'object', String(sent.message));
                 assert.match(sent.message.en, /Download\/Tasker\.prj\.xml/);
-                assert.equal(adb('shell', 'cat', projectFile), xml);
+                assertFileMatches(projectFile, xml);
                 assert.equal((await client.hello()).projectVersion, hello.projectVersion);
                 await progress(sent);
 
@@ -115,8 +122,11 @@ tests.integration(root, {
                 const alternate = 'Download/Tasker (1).prj.xml';
                 assert.equal(await client.saveProject(), alternate);
                 assert.equal(await client.saveProject(), alternate);
-                assert.equal(adb('shell', 'cat', projectFile), readFileSync(other, 'utf8'));
-                assert.equal(adb('shell', 'cat', `'/sdcard/${alternate}'`), xml);
+                assertFileMatches(projectFile, readFileSync(other));
+                assertFileMatches(`/sdcard/${alternate}`, xml);
+                adb('shell', 'rm', projectFile);
+                assert.equal(await client.saveProject(), alternate);
+                adb('shell', 'test', '!', '-e', projectFile);
 
                 const available = await client.listTasks();
                 assert([marker, unselectedTask].every(name => available.includes(name)));
