@@ -181,6 +181,7 @@ describe('Tasker releases', () => {
             handlerVersion: release.version,
             highestHandlerVersion: release.version,
         };
+        assert.equal(projectNotice({ ...previous, projectVersion: 1 }, release), 'handler');
         assert.equal(projectNotice(previous, release), '');
         assert.equal(projectNotice(previous, nextRelease), 'handler');
         assert(needsProjectReimport(projectNotice(previous, nextRelease)));

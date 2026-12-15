@@ -246,13 +246,7 @@ tests.integration(path.join(__dirname, '..'), {
                 ]);
                 phones.push(direct);
                 const previousHandlerVersion = 1;
-                const tablet = await phone(
-                    deviceIds[1],
-                    'play',
-                    release.minProjectVersion - 1,
-                    previousHandlerVersion,
-                    [calendarTask, photoTask],
-                );
+                const tablet = await phone(deviceIds[1], 'play', 1, previousHandlerVersion, [calendarTask, photoTask]);
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -293,11 +287,11 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => (await value(tablet, 'info.projectReimportRequired')) === true,
                     'tablet did not report the required project reimport',
                 );
-                for (const action of ['update', 'tasks', 'showTaskerProject', 'sendTaskerProject']) {
+                for (const action of ['update', 'tasks', 'showTaskerProject']) {
                     const oldProject = await deviceAction(tablet, action);
                     assert.equal(oldProject.type, 'form', oldProject.message);
                     const items = oldProject.form.schema.items;
-                    assert.deepEqual(oldProject.form.buttons, ['close']);
+                    assert.equal(oldProject.form.buttons[0].label.de, 'Ans Handy senden');
                     assert.equal(items.download.type, 'staticLink');
                     assert.equal(items.download.href, '/adapter/tasker/Tasker.prj.xml');
                     assert.equal(items.download.target, '_blank');
@@ -309,11 +303,21 @@ tests.integration(path.join(__dirname, '..'), {
                 }
                 assert.equal(tablet.updateAttempts, 0);
                 assert.equal(tablet.sentProjects, 0);
-                tablet.projectVersion = taskerProjectVersion;
-                const sent = await deviceAction(tablet, 'sendTaskerProject');
+                const updateDialog = await deviceAction(tablet, 'tasks');
+                const sent = await progress(updateDialog, { data: {} });
                 assert.equal(sent.type, 'message');
                 assert.match(sent.message.de, /Download\/Tasker\.prj\.xml/);
-                assert.equal((await progress(sent)).result?.refresh, 'devices');
+                assert.equal((await progress(sent)).result?.refresh, 'none');
+                assert.equal(await value(tablet, 'info.projectVersion'), '1');
+                assert.equal(await value(tablet, 'info.projectReimportRequired'), true);
+                const unsupported = await runTask(tablet, calendarTask);
+                assert.match(unsupported.error, /Import Tasker project v2/);
+                assert.equal(tablet.calls.length, 0);
+                tablet.projectVersion = taskerProjectVersion;
+                const sentFromCard = await deviceAction(tablet, 'sendTaskerProject');
+                assert.equal(sentFromCard.type, 'message');
+                assert.match(sentFromCard.message.de, /Download\/Tasker\.prj\.xml/);
+                assert.equal((await progress(sentFromCard)).result?.refresh, 'devices');
                 await until(
                     async () => (await value(tablet, 'info.handlerVersion')) === String(release.version),
                     'tablet did not activate the bundled handler',
@@ -322,20 +326,20 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(await value(tablet, 'info.projectReimportRequired'), false);
                 assert.equal(await value(tablet, 'info.taskerUpdateAvailable'), null);
                 assert.equal(tablet.updates, 1);
-                assert.equal(tablet.sentProjects, 1);
+                assert.equal(tablet.sentProjects, 2);
 
                 const currentProject = await deviceAction(tablet, 'showTaskerProject');
                 assert.equal(currentProject.type, 'form');
                 assert.equal(currentProject.form.buttons[0].label.de, 'Ans Handy senden');
                 assert.equal(currentProject.form.ignoreApplyDisabled, true);
                 assert.equal((await progress(currentProject)).result?.refresh, 'none');
-                assert.equal(tablet.sentProjects, 1);
+                assert.equal(tablet.sentProjects, 2);
                 const sendDialog = await deviceAction(tablet, 'showTaskerProject');
                 const sentFromDialog = await progress(sendDialog, { data: {} });
                 assert.equal(sentFromDialog.type, 'message');
                 assert.match(sentFromDialog.message.de, /Download\/Tasker\.prj\.xml/);
                 assert.equal((await progress(sentFromDialog)).result?.refresh, 'none');
-                assert.equal(tablet.sentProjects, 2);
+                assert.equal(tablet.sentProjects, 3);
 
                 direct.tasksOffline = true;
                 const connection = await deviceAction(direct, 'testConnection');

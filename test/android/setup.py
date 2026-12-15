@@ -156,7 +156,7 @@ def import_project(file, project):
     raise RuntimeError(f'Tasker did not import project {project}')
 
 
-def prepare(apk, token_path):
+def prepare(apk, token_path, project):
     if not re.fullmatch(r'emulator-\d+', SERIAL):
         raise RuntimeError('The test requires an Android emulator serial')
     adb('root')
@@ -192,7 +192,7 @@ def prepare(apk, token_path):
     tap(**{'content-desc': 'Navigate up'})
 
     print('Importing Tasker projects', flush=True)
-    import_project(ROOT / 'admin' / 'Tasker.prj.xml', 'ioBroker')
+    import_project(project, 'ioBroker')
     import_project(ROOT / 'test' / 'android' / 'Smoke.prj.xml', 'Smoke')
     apply = find(screen(), **{'content-desc': 'Apply'})
     if apply is not None:
@@ -220,7 +220,7 @@ def prepare(apk, token_path):
 
 if __name__ == '__main__':
     try:
-        prepare(Path(sys.argv[1]), Path(sys.argv[2]))
+        prepare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
     except subprocess.CalledProcessError as error:
         detail = re.sub(r'[0-9a-fA-F]{64}', '[redacted]', f'{error.stdout}\n{error.stderr}')
         sys.exit(f'adb exited with code {error.returncode}\n{detail.strip()}')

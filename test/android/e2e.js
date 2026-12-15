@@ -10,6 +10,8 @@ const { taskerProjectVersion } = require('../../build/lib/project');
 
 const root = path.join(__dirname, '../..');
 const release = loadRelease(path.join(root, 'tasker'));
+const legacyProject = process.env.TASKER_E2E_PROJECT === 'legacy';
+const installedProjectVersion = legacyProject ? 1 : taskerProjectVersion;
 const serial = process.env.ANDROID_SERIAL;
 const port = Number(process.env.TASKER_E2E_PORT);
 assert.match(serial ?? '', /^emulator-\d+$/);
@@ -24,7 +26,7 @@ function adb(...args) {
 }
 
 function assertFileMatches(file, expected) {
-    const received = execFileSync('adb', ['-s', serial, 'exec-out', 'cat', `'${file}'`], { timeout: 15_000 });
+    const received = execFileSync('adb', ['-s', serial, 'exec-out', 'cat', file], { timeout: 15_000 });
     const sha256 = value => createHash('sha256').update(value).digest('hex');
     assert.equal(sha256(received), sha256(expected), `Unexpected contents in ${file}`);
 }
@@ -56,7 +58,7 @@ tests.integration(root, {
 
                 const client = new TaskerClient(endpoint);
                 const hello = await client.hello();
-                assert.equal(hello.projectVersion, taskerProjectVersion);
+                assert.equal(hello.projectVersion, installedProjectVersion);
                 assert.equal(hello.handlerVersion, 0);
                 assert.equal(hello.taskerApp?.version, process.env.TASKER_APK_VERSION);
                 assert.equal(hello.taskerApp?.edition, 'play');
@@ -93,8 +95,8 @@ tests.integration(root, {
                 assert.equal(pairing.result?.refresh, true, 'Tasker did not pair');
                 assert.equal((await send('dm:loadDevices')).total, 1);
                 await until(
-                    async () => (await state('info.handlerVersion'))?.val === String(release.version),
-                    'Tasker did not activate the signed handler',
+                    async () => (await state('info.projectVersion'))?.val === String(installedProjectVersion),
+                    'Tasker did not report its project version',
                 );
 
                 const projectFile = '/sdcard/Download/Tasker.prj.xml';
@@ -105,7 +107,7 @@ tests.integration(root, {
                 );
                 const project = await send('dm:deviceAction', {
                     deviceId: hello.deviceId,
-                    actionId: 'showTaskerProject',
+                    actionId: legacyProject ? 'tasks' : 'showTaskerProject',
                 });
                 assert.equal(project.type, 'form');
                 assert.equal(project.form.buttons[0].label.en, 'Send to phone');
@@ -114,7 +116,9 @@ tests.integration(root, {
                 assert.equal(typeof sent.message, 'object', String(sent.message));
                 assert.match(sent.message.en, /Download\/Tasker\.prj\.xml/);
                 assertFileMatches(projectFile, xml);
-                assert.equal((await client.hello()).projectVersion, hello.projectVersion);
+                const afterSend = await client.hello();
+                assert.equal(afterSend.projectVersion, installedProjectVersion);
+                assert.equal(afterSend.handlerVersion, release.version);
                 await progress(sent);
 
                 const other = path.join(__dirname, 'Smoke.prj.xml');
@@ -127,6 +131,15 @@ tests.integration(root, {
                 adb('shell', 'rm', projectFile);
                 assert.equal(await client.saveProject(), alternate);
                 adb('shell', 'test', '!', '-e', projectFile);
+
+                if (legacyProject) {
+                    assert.equal((await state('info.projectReimportRequired'))?.val, true);
+                    const legacyRun = await send('runTask', { deviceId: hello.deviceId, task: unselectedTask });
+                    assert.equal(legacyRun.ok, false);
+                    assert.match(legacyRun.error, /Import Tasker project v2/);
+                    assert(!hasTaskerFile('iobroker-e2e-unselected'));
+                    return;
+                }
 
                 const available = await client.listTasks();
                 assert([marker, unselectedTask].every(name => available.includes(name)));

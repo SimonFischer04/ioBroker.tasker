@@ -27,7 +27,7 @@ if (
 }
 if (
     !positiveRevision(project.version) ||
-    ![project.appUpdatesSince, project.minProjectVersionForHandler].every(
+    ![project.appUpdatesSince, project.minProjectVersionForHandler, project.minProjectVersionForTasks].every(
         value => positiveRevision(value) && value <= project.version,
     )
 ) {

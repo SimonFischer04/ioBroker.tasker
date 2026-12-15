@@ -25,8 +25,8 @@ const projectReasons = {
         'Für App-Version und Update-Check neu importieren. Die bestehende Task-Steuerung funktioniert weiterhin.',
     ),
     handler: tr(
-        'The bundled handler requires a newer project.',
-        'Der mitgelieferte Handler benötigt ein neueres Projekt.',
+        'Import a newer project to use the task controls.',
+        'Für die Task-Steuerung ein neueres Projekt importieren.',
     ),
     protocol: tr(
         'The installed project uses an older protocol.',
@@ -387,8 +387,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
         const reason = project.notice
             ? projectReasons[project.notice]
             : tr('The project is current.', 'Das Tasker-Projekt ist aktuell.');
-        const send = this.adapter.canSendProject(id) ? () => this.sendProject(ctx, id) : undefined;
-        await this.showProjectImport(ctx, project.version, reason, send);
+        await this.showProjectImport(ctx, id, project.version, reason);
     }
 
     private async sendProject(ctx: ActionContext, id: string): Promise<void> {
@@ -398,10 +397,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
 
     private async showProjectImport(
         ctx: ActionContext,
+        id: string,
         installedVersion: number,
         reason: { en: string; de: string },
-        send?: () => Promise<void>,
     ): Promise<void> {
+        const canSend = this.adapter.canSendProject(id);
         const result = await ctx.showForm(
             {
                 type: 'panel',
@@ -448,7 +448,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             },
             {
                 title: tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
-                ...(send
+                ...(canSend
                     ? {
                           data: {},
                           ignoreApplyDisabled: true,
@@ -457,8 +457,8 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     : { buttons: ['close'] }),
             },
         );
-        if (result && send) {
-            await send();
+        if (result && canSend) {
+            await this.perform(ctx, () => this.sendProject(ctx, id));
         }
     }
 
@@ -483,7 +483,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             return true;
         } catch (error) {
             if (error instanceof TaskerProjectImportRequiredError) {
-                await this.showProjectImport(ctx, error.installedVersion, projectReasons.handler);
+                await this.showProjectImport(ctx, error.deviceId, error.installedVersion, projectReasons.handler);
             } else {
                 await ctx.showMessage(error instanceof Error ? error.message : String(error));
             }
