@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { ACTIONS, DeviceManagement } from '@iobroker/dm-utils';
 import type {
     ActionContext,
@@ -17,6 +18,8 @@ const tr = (en: string, de: string): { en: string; de: string } => ({ en, de });
 const downloadLink = (href: string, label: ioBroker.StringOrTranslated): ConfigItemAny =>
     ({ type: 'staticLink', href, label, target: '_blank', newLine: true }) as unknown as ConfigItemAny;
 const sendProjectLabel = tr('Send to phone', 'Ans Handy senden');
+// Admin allows five seconds for each device action response, including progress updates.
+const projectProgressIntervalMs = 2_000;
 
 const projectReasons = {
     update: tr('A newer Tasker project is available.', 'Ein neueres Tasker-Projekt ist verfügbar.'),
@@ -396,7 +399,26 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
     }
 
     private async sendProject(ctx: ActionContext, id: string): Promise<void> {
-        const path = await this.adapter.sendProject(id);
+        const progress = await ctx.openProgress(tr('Sending Tasker project', 'Tasker-Projekt wird gesendet'), {
+            indeterminate: true,
+        });
+        let path: string;
+        try {
+            const sending = this.adapter.sendProject(id);
+            for (;;) {
+                const result = await Promise.race([
+                    sending,
+                    delay(projectProgressIntervalMs, undefined, { ref: false }),
+                ]);
+                if (result !== undefined) {
+                    path = result;
+                    break;
+                }
+                await progress.update({ indeterminate: true });
+            }
+        } finally {
+            await progress.close();
+        }
         await ctx.showMessage(tr(`Saved on the phone as ${path}.`, `Auf dem Handy unter ${path} gespeichert.`));
     }
 
