@@ -659,6 +659,9 @@ export class Tasker extends utils.Adapter {
                 throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, release.minProjectVersion);
             }
             const handler = await this.refreshHandler(device, hello, force, allowProjectFallback);
+            if (handler.error) {
+                throw handler.error;
+            }
             if (handler.hello.projectVersion < minimumProjectVersion) {
                 throw new TaskerProjectImportRequiredError(
                     device.id,
@@ -668,9 +671,6 @@ export class Tasker extends utils.Adapter {
             }
             if (checkTasks && handler.hello.handlerVersion) {
                 await this.client(device).listTasks();
-            }
-            if (handler.error) {
-                throw handler.error;
             }
             if (!handler.hello.handlerVersion) {
                 throw new Error('No Tasker handler is installed.');
@@ -718,15 +718,19 @@ export class Tasker extends utils.Adapter {
             }
             return { hello };
         } catch (error) {
-            if (error instanceof TaskerConnectionError) {
-                throw error;
-            }
             if (allowProjectFallback) {
-                hello = await this.readHello(device);
+                try {
+                    hello = await this.readHello(device);
+                } catch (recheckError) {
+                    throw error instanceof TaskerConnectionError ? error : recheckError;
+                }
                 await this.recordHello(device, hello);
                 if (this.hasBundledProject(hello.handlerVersion)) {
                     return { hello };
                 }
+            }
+            if (error instanceof TaskerConnectionError) {
+                throw error;
             }
             return { hello, error: error instanceof Error ? error : new Error(errorMessage(error)) };
         }

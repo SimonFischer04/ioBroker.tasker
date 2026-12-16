@@ -245,9 +245,10 @@ function checkHandlerRevisions(previous, sameSigningKey, reference) {
     checkHandlerRevision(release.manifest, previous.manifest, sameSigningKey, reference);
     // Both variants use the same on-device revision counter. An updated pair must
     // allocate its legacy revision above the preceding pair's newest revision.
-    const previousLegacy =
-        previous.legacy && release.manifest === previous.manifest ? previous.legacy.manifest : previous.manifest;
-    checkHandlerRevision(release.legacy.manifest, previousLegacy, sameSigningKey, reference);
+    const unchangedLegacy =
+        release.manifest === previous.manifest && release.legacy.manifest === previous.legacy?.manifest;
+    const legacyBaseline = unchangedLegacy ? previous.legacy.manifest : previous.manifest;
+    checkHandlerRevision(release.legacy.manifest, legacyBaseline, sameSigningKey, reference);
 }
 
 if (existsSync(file(handlerFile))) {

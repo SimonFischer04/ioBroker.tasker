@@ -112,6 +112,30 @@ describe('Tasker release signing', function () {
         );
     });
 
+    it('rejects a legacy-only revision increase below the preceding current revision', () => {
+        const metadata = join(root, 'tasker', 'project.json');
+        const originalMetadata = readFileSync(metadata, 'utf8');
+        const originalBundle = readFileSync(bundle, 'utf8');
+        try {
+            rmSync(bundle);
+            writeFileSync(
+                metadata,
+                JSON.stringify({ ...project, legacyHandlerVersion: project.legacyHandlerVersion - 1 }),
+            );
+            execFileSync(process.execPath, ['scripts/build-phone.mjs', keyPath], { cwd: root });
+            const previousBundle = readFileSync(bundle, 'utf8');
+            writeFileSync(metadata, originalMetadata);
+
+            const signed = signRelease(privateKey);
+            assert.equal(signed.status, 1);
+            assert.match(signed.stderr, /Increase the handler version.*the checked-in package/);
+            assert.equal(readFileSync(bundle, 'utf8'), previousBundle);
+        } finally {
+            writeFileSync(metadata, originalMetadata);
+            writeFileSync(bundle, originalBundle);
+        }
+    });
+
     it('rejects a stale or out-of-range legacy revision before replacing either signed variant', () => {
         const metadata = join(root, 'tasker', 'project.json');
         const checkedInBundle = readFileSync(bundle, 'utf8');
