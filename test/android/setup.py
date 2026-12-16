@@ -164,7 +164,7 @@ def apply_projects():
 
 
 def reimport_project(file):
-    launch()
+    finish_onboarding()
     tab = {'text': 'ioBroker', 'resource-id': f'{PACKAGE}:id/tab_text'}
     press(wait_node(**tab), long=True)
     tap(text='Delete')
