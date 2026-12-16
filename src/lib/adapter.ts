@@ -698,11 +698,18 @@ export class Tasker extends utils.Adapter {
             if (allowProjectFallback && this.hasBundledProject(hello.handlerVersion)) {
                 return { hello };
             }
+            const bundledRelease = this.releaseFor(taskerProjectVersion);
+            const canRecoverWithImport =
+                hello.projectVersion < taskerProjectVersion &&
+                bundledRelease &&
+                taskerProjectVersion >= bundledRelease.minProjectVersion &&
+                bundledRelease.version > hello.highestHandlerVersion;
+            const recovery = canRecoverWithImport
+                ? `Import the bundled Tasker project v${taskerProjectVersion}, then retry the handler update.`
+                : `Install an adapter with a handler revision newer than ${hello.highestHandlerVersion}.`;
             return {
                 hello,
-                error: new Error(
-                    `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${hello.highestHandlerVersion}.`,
-                ),
+                error: new Error(`Tasker rolled back a handler. ${recovery}`),
             };
         }
         if (!force && device.online && Date.now() < device.nextHandlerCheck) {

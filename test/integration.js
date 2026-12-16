@@ -327,10 +327,22 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => /rolled back a handler/.test(await value(tablet, 'info.lastError')),
                     'tablet did not report the v1 rollback during polling',
                 );
+                const importRecovery = `Import the bundled Tasker project v${taskerProjectVersion}, then retry the handler update.`;
+                assert.equal(await value(tablet, 'info.lastError'), `Tasker rolled back a handler. ${importRecovery}`);
                 const retryAfterRollback = await deviceAction(tablet, 'update');
                 assert.equal(retryAfterRollback.type, 'message');
-                assert.match(retryAfterRollback.message, /rolled back a handler/);
+                assert.equal(retryAfterRollback.message, `Tasker rolled back a handler. ${importRecovery}`);
                 await progress(retryAfterRollback);
+
+                tablet.highestHandlerVersion = release.version;
+                const retryWithoutNewerHandler = await deviceAction(tablet, 'update');
+                assert.equal(retryWithoutNewerHandler.type, 'message');
+                assert.equal(
+                    retryWithoutNewerHandler.message,
+                    `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${release.version}.`,
+                );
+                await progress(retryWithoutNewerHandler);
+                tablet.highestHandlerVersion = legacyRelease.version;
                 tablet.handlerVersion = legacyRelease.version;
 
                 const updateDialog = await deviceAction(tablet, 'tasks');
