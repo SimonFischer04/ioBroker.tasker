@@ -32,7 +32,7 @@ jobs:
       TASKER_APK_VERSION: '6.7.9'
       TASKER_APK_SHA256: 4b8122b77b2ab5ce2476764f28b5778fd452ddd28a4331ce646e7649ce35aa06
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
