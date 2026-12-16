@@ -63,7 +63,7 @@ jobs:
           ram-size: 3072M
           disable-linux-hw-accel: false
           script: bash test/android/run.sh
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: tasker-android-diagnostics-${{ matrix.project }}
