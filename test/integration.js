@@ -331,15 +331,19 @@ tests.integration(path.join(__dirname, '..'), {
                 const unsupported = await runTask(tablet, calendarTask);
                 assert.match(unsupported.error, /Import Tasker project v2/);
                 assert.equal(tablet.calls.length, 0);
-                tablet.projectVersion = taskerProjectVersion;
                 tablet.rejectUpdate = true;
+                tablet.projectVersion = taskerProjectVersion;
+                await until(
+                    () => tablet.updateAttempts === 2,
+                    'poll did not try the new handler after a project change',
+                );
                 await send('dm:loadDevices');
                 const sentAfterRejection = await deviceAction(tablet, 'sendTaskerProject');
                 assert.equal(sentAfterRejection.type, 'message');
                 assert.match(sentAfterRejection.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentAfterRejection);
                 assert.equal(tablet.handlerVersion, legacyRelease.version);
-                assert.equal(tablet.updateAttempts, 2);
+                assert.equal(tablet.updateAttempts, 3);
                 assert.equal(tablet.sentProjects, 2);
                 tablet.rejectUpdate = false;
                 await send('dm:loadDevices');
@@ -383,7 +387,6 @@ tests.integration(path.join(__dirname, '..'), {
                 const sentFromFallback = await progress(fallbackProject, { data: {} });
                 assert.match(sentFromFallback.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentFromFallback);
-                assert.equal(tablet.updateAttempts, 3);
                 assert.equal(tablet.sentProjects, 5);
                 assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 tablet.handlerVersion = release.version + 1;
@@ -405,7 +408,7 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.match(sentAfterDowngrade.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentAfterDowngrade);
                 assert.equal(tablet.sentProjects, 6);
-                assert.equal(tablet.updateAttempts, 3);
+                assert.equal(tablet.updateAttempts, 4);
                 assert.match((await runTask(tablet, calendarTask)).error, /Import Tasker project v2/);
                 tablet.projectVersion = taskerProjectVersion;
 
@@ -544,7 +547,7 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.deepEqual(rollbackDialog.form.buttons, ['close']);
                 assert.equal(rollbackDialog.form.schema.items.download.href, '/adapter/tasker/Tasker.prj.xml');
                 await progress(rollbackDialog);
-                assert.equal(tablet.updateAttempts, 3);
+                assert.equal(tablet.updateAttempts, 4);
                 assert.deepEqual(tablet.calls, [calendarTask]);
 
                 const unassign = await deviceAction(direct, 'tasks');

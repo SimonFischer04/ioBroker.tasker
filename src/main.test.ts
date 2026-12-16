@@ -95,6 +95,7 @@ describe('Phone requests', () => {
 
     it('applies v1 task restrictions when the modern handler remains active after a downgrade', () => {
         for (const [request, status] of [
+            [{ op: 'status' }, '200'],
             [{ op: 'listTasks' }, '200'],
             [{ op: 'run', task: 'Night mode' }, '404'],
             [{ op: 'run', task: 'ioBroker: Night mode' }, '200'],
@@ -105,11 +106,14 @@ describe('Phone requests', () => {
                 readFile: () => projectXml.replaceAll('int project = 2;', 'int project = 1;'),
                 bridge_request: JSON.stringify(request),
                 bridge_tasks: ['Night mode', 'ioBroker: Night mode'],
+                global: () => 'on',
             };
             runInNewContext(handler, context);
             assert.equal(Reflect.get(context, 'handler_status'), status);
             if (request.op === 'listTasks') {
                 assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, ['ioBroker: Night mode']);
+            } else if (request.op === 'status') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, display: true });
             }
         }
     });

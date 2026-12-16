@@ -1,8 +1,7 @@
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { createHash, createPublicKey } = require('node:crypto');
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
-const { tmpdir } = require('node:os');
+const { createHash } = require('node:crypto');
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { tests } = require('@iobroker/testing');
@@ -42,30 +41,6 @@ function hasTaskerFile(name) {
     return result.status === 0;
 }
 
-function restoreModernHandlerOnLegacyProject() {
-    // Reproduce the on-disk state left when the installed Tasker project changes from v2 to v1.
-    const modern = loadRelease(bundleDirectory);
-    const key = createPublicKey(readFileSync(path.join(bundleDirectory, 'release-public.pem')));
-    const keyId = createHash('sha256')
-        .update(key.export({ type: 'spki', format: 'der' }))
-        .digest('hex')
-        .slice(0, 20);
-    const store = `/data/user/0/net.dinglisch.android.taskerm/files/iobroker-handler-${keyId}.json`;
-    const ownership = adb('shell', 'stat', '-c', '%u:%g', store).trim();
-    assert.match(ownership, /^\d+:\d+$/);
-    const directory = mkdtempSync(path.join(tmpdir(), 'tasker-downgrade-'));
-    try {
-        const fixture = path.join(directory, 'handler.json');
-        writeFileSync(fixture, JSON.stringify({ active: modern, highest: modern.version }));
-        adb('push', fixture, `${store}.test`);
-        adb('shell', 'chown', ownership, `${store}.test`);
-        adb('shell', 'mv', '-f', `${store}.test`, store);
-        return modern.version;
-    } finally {
-        rmSync(directory, { recursive: true, force: true });
-    }
-}
-
 async function until(predicate, message) {
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
@@ -82,7 +57,7 @@ tests.integration(root, {
     defineAdditionalTests({ suite }) {
         suite('Tasker on Android', getHarness => {
             it('pairs, verifies signatures, saves the project and runs tasks by name or button', async function () {
-                this.timeout(150_000);
+                this.timeout(240_000);
 
                 const client = new TaskerClient(endpoint);
                 const hello = await client.hello();
@@ -181,13 +156,6 @@ tests.integration(root, {
                     assert.equal(legacyRun.ok, false);
                     assert.match(legacyRun.error, /Import Tasker project v2/);
                     assert(!hasTaskerFile('iobroker-e2e-unselected'));
-                    const persistedVersion = restoreModernHandlerOnLegacyProject();
-                    const downgraded = await client.hello();
-                    assert.equal(downgraded.projectVersion, 1);
-                    assert.equal(downgraded.handlerVersion, persistedVersion);
-                    assert.deepEqual(await client.listTasks(), [legacyTask]);
-                    await assert.rejects(client.run(unselectedTask), /HTTP 404/);
-                    assert(!hasTaskerFile('iobroker-e2e-unselected'));
                     return;
                 }
 
@@ -237,6 +205,52 @@ tests.integration(root, {
                 );
                 assert.equal((await state('control.runTask'))?.ack, false);
                 assert.equal((await state('info.online'))?.val, false);
+
+                console.log('Reimporting the released Tasker project v1');
+                execFileSync(
+                    'python3',
+                    [path.join(__dirname, 'setup.py'), '--reimport', process.env.TASKER_E2E_LEGACY_PROJECT],
+                    {
+                        timeout: 125_000,
+                        stdio: 'inherit',
+                    },
+                );
+
+                async function verifyDowngrade(stage) {
+                    await until(async () => {
+                        try {
+                            return (await client.hello()).projectVersion === 1;
+                        } catch {
+                            return false;
+                        }
+                    }, `Tasker did not expose project v1 ${stage}`);
+                    const downgraded = await client.hello();
+                    assert.equal(downgraded.deviceId, hello.deviceId);
+                    assert.equal(downgraded.handlerVersion, release.version);
+                    assert.deepEqual(await client.listTasks(), [legacyTask]);
+                    await assert.rejects(client.run(unselectedTask), /HTTP 404/);
+                    adb('shell', 'rm', '-f', '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-e2e-legacy');
+                    await client.run(legacyTask);
+                    await until(
+                        () => hasTaskerFile('iobroker-e2e-legacy'),
+                        `Tasker did not run its approved v1 task ${stage}`,
+                    );
+                    const response = await fetch(`http://127.0.0.1:${port}/iobroker`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ op: 'status' }),
+                        signal: AbortSignal.timeout(6000),
+                    });
+                    assert.equal(response.status, 200);
+                    const status = await response.json();
+                    assert.equal(status.ok, true);
+                    assert.equal(typeof status.display, 'boolean');
+                }
+
+                await verifyDowngrade('after reimport');
+                adb('shell', 'am', 'force-stop', 'net.dinglisch.android.taskerm');
+                adb('shell', 'am', 'start', '-n', 'net.dinglisch.android.taskerm/.Tasker');
+                await verifyDowngrade('after restart');
             });
         });
     },

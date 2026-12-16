@@ -271,13 +271,17 @@ export class Tasker extends utils.Adapter {
         }
         const path = `${devicePath(device.id)}.info`;
         const notice = projectNotice(hello, this.releaseFor(hello.projectVersion));
-        if (device.project?.version !== hello.projectVersion || device.project.notice !== notice) {
+        const projectChanged = device.project?.version !== hello.projectVersion;
+        if (projectChanged || device.project?.notice !== notice) {
             await Promise.all([
                 this.write(`${path}.projectVersion`, String(hello.projectVersion)),
                 this.write(`${path}.projectUpdateAvailable`, hello.projectVersion < taskerProjectVersion),
                 this.write(`${path}.projectReimportRequired`, needsProjectReimport(notice)),
                 this.write(`${path}.projectNotice`, notice),
             ]);
+            if (projectChanged) {
+                device.nextHandlerCheck = 0;
+            }
             device.project = { version: hello.projectVersion, notice };
         }
         this.validateProtocol(hello);

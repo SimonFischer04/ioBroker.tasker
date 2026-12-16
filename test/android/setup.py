@@ -156,6 +156,28 @@ def import_project(file, project):
     raise RuntimeError(f'Tasker did not import project {project}')
 
 
+def apply_projects():
+    apply = find(screen(), **{'content-desc': 'Apply'})
+    if apply is not None:
+        press(apply)
+    key('BACK')
+
+
+def reimport_project(file):
+    launch()
+    tab = {'text': 'ioBroker', 'resource-id': f'{PACKAGE}:id/tab_text'}
+    press(wait_node(**tab), long=True)
+    tap(text='Delete')
+    tap(text='Delete Contents')
+    deadline = time.monotonic() + 40
+    while find(screen(), **tab) is not None:
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Tasker did not remove the v2 project')
+        time.sleep(0.5)
+    import_project(file, 'ioBroker')
+    apply_projects()
+
+
 def prepare(apk, token_path, project):
     if not re.fullmatch(r'emulator-\d+', SERIAL):
         raise RuntimeError('The test requires an Android emulator serial')
@@ -194,10 +216,7 @@ def prepare(apk, token_path, project):
     print('Importing Tasker projects', flush=True)
     import_project(project, 'ioBroker')
     import_project(ROOT / 'test' / 'android' / 'Smoke.prj.xml', 'Smoke')
-    apply = find(screen(), **{'content-desc': 'Apply'})
-    if apply is not None:
-        press(apply)
-    key('BACK')
+    apply_projects()
     time.sleep(2)
 
     print('Running ioBroker Setup in Tasker', flush=True)
@@ -220,7 +239,12 @@ def prepare(apk, token_path, project):
 
 if __name__ == '__main__':
     try:
-        prepare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+        if sys.argv[1] == '--reimport':
+            if not re.fullmatch(r'emulator-\d+', SERIAL):
+                raise RuntimeError('The test requires an Android emulator serial')
+            reimport_project(Path(sys.argv[2]))
+        else:
+            prepare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
     except subprocess.CalledProcessError as error:
         detail = re.sub(r'[0-9a-fA-F]{64}', '[redacted]', f'{error.stdout}\n{error.stderr}')
         sys.exit(f'adb exited with code {error.returncode}\n{detail.strip()}')
