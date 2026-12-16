@@ -137,9 +137,9 @@ async function until(predicate, message) {
 }
 
 function adapterMessages(harness) {
-    return (command, payload = {}) =>
+    return (command, payload = {}, responseDeadline = 10_000) =>
         new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error(`No reply to ${command}`)), 10_000);
+            const timeout = setTimeout(() => reject(new Error(`No reply to ${command}`)), responseDeadline);
             harness.sendTo('tasker.0', command, payload, response => {
                 clearTimeout(timeout);
                 resolve(response);
@@ -235,10 +235,31 @@ tests.integration(path.join(__dirname, '..'), {
                 await harness.enableSendTo();
 
                 const send = adapterMessages(harness);
-                const progress = (dialog, values = {}) =>
-                    send('dm:actionProgress', { origin: dialog.origin, ...values });
-                const deviceAction = (device, actionId) =>
-                    send('dm:deviceAction', { deviceId: device.deviceId, actionId });
+                const progress = (dialog, values = {}, responseDeadline) =>
+                    send('dm:actionProgress', { origin: dialog.origin, ...values }, responseDeadline);
+                const deviceAction = (device, actionId, responseDeadline) =>
+                    send('dm:deviceAction', { deviceId: device.deviceId, actionId }, responseDeadline);
+                const adminResponseDeadline = 5_000;
+                const finishProjectSend = async (opening, minimumUpdates = 0) => {
+                    let reply = await opening;
+                    assert.equal(reply.type, 'progress');
+                    assert.equal(reply.progress.open, true);
+                    let updates = 0;
+                    do {
+                        reply = await progress(reply, {}, adminResponseDeadline);
+                        assert.equal(reply.type, 'progress');
+                        if (reply.progress.open !== false) {
+                            assert.equal(reply.progress.indeterminate, true);
+                            updates++;
+                        }
+                    } while (reply.progress.open !== false);
+                    assert(updates >= minimumUpdates, 'missing progress updates during project transfer');
+                    return progress(reply, {}, adminResponseDeadline);
+                };
+                const sendProjectFromDialog = (dialog, minimumUpdates) =>
+                    finishProjectSend(progress(dialog, { data: {} }, adminResponseDeadline), minimumUpdates);
+                const sendProjectFromCard = device =>
+                    finishProjectSend(deviceAction(device, 'sendTaskerProject', adminResponseDeadline));
                 const runTask = (device, task) => send('runTask', { deviceId: device.deviceId, task });
                 const fullId = (device, relative) =>
                     `tasker.0.devices.${device.deviceId}${relative ? '.' + relative : ''}`;
@@ -347,7 +368,7 @@ tests.integration(path.join(__dirname, '..'), {
 
                 const updateDialog = await deviceAction(tablet, 'tasks');
                 tablet.saveDelay = 6_200;
-                const sent = await progress(updateDialog, { data: {} });
+                const sent = await sendProjectFromDialog(updateDialog, 1);
                 tablet.saveDelay = 0;
                 assert.equal(sent.type, 'message');
                 assert.match(sent.message.de, /Download\/Tasker\.prj\.xml/);
@@ -365,7 +386,7 @@ tests.integration(path.join(__dirname, '..'), {
                     'poll did not try the new handler after a project change',
                 );
                 await send('dm:loadDevices');
-                const sentAfterRejection = await deviceAction(tablet, 'sendTaskerProject');
+                const sentAfterRejection = await sendProjectFromCard(tablet);
                 assert.equal(sentAfterRejection.type, 'message');
                 assert.match(sentAfterRejection.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentAfterRejection);
@@ -375,7 +396,7 @@ tests.integration(path.join(__dirname, '..'), {
                 tablet.rejectUpdate = false;
                 tablet.interruptUpdate = true;
                 await send('dm:loadDevices');
-                const sentAfterInterruption = await deviceAction(tablet, 'sendTaskerProject');
+                const sentAfterInterruption = await sendProjectFromCard(tablet);
                 assert.equal(sentAfterInterruption.type, 'message', sentAfterInterruption.message);
                 assert.match(sentAfterInterruption.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentAfterInterruption);
@@ -385,7 +406,7 @@ tests.integration(path.join(__dirname, '..'), {
                 tablet.interruptUpdate = false;
 
                 await send('dm:loadDevices');
-                const sentFromCard = await deviceAction(tablet, 'sendTaskerProject');
+                const sentFromCard = await sendProjectFromCard(tablet);
                 assert.equal(sentFromCard.type, 'message');
                 assert.match(sentFromCard.message.de, /Download\/Tasker\.prj\.xml/);
                 assert.equal((await progress(sentFromCard)).result?.refresh, 'devices');
@@ -406,7 +427,7 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal((await progress(currentProject)).result?.refresh, 'none');
                 assert.equal(tablet.sentProjects, 4);
                 const sendDialog = await deviceAction(tablet, 'showTaskerProject');
-                const sentFromDialog = await progress(sendDialog, { data: {} });
+                const sentFromDialog = await sendProjectFromDialog(sendDialog);
                 assert.equal(sentFromDialog.type, 'message');
                 assert.match(sentFromDialog.message.de, /Download\/Tasker\.prj\.xml/);
                 assert.equal((await progress(sentFromDialog)).result?.refresh, 'none');
@@ -422,14 +443,14 @@ tests.integration(path.join(__dirname, '..'), {
                 assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 const fallbackProject = await deviceAction(tablet, 'showTaskerProject');
                 assert.equal(fallbackProject.form.buttons[0].label.de, 'Ans Handy senden');
-                const sentFromFallback = await progress(fallbackProject, { data: {} });
+                const sentFromFallback = await sendProjectFromDialog(fallbackProject);
                 assert.match(sentFromFallback.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentFromFallback);
                 assert.equal(tablet.sentProjects, 6);
                 assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 tablet.handlerVersion = release.version + 1;
                 tablet.highestHandlerVersion = tablet.handlerVersion;
-                const differentHandler = await deviceAction(tablet, 'sendTaskerProject');
+                const differentHandler = await sendProjectFromCard(tablet);
                 assert.equal(differentHandler.type, 'message');
                 assert.match(differentHandler.message, /active Tasker handler differs from the bundle/);
                 await progress(differentHandler);
@@ -442,7 +463,7 @@ tests.integration(path.join(__dirname, '..'), {
                 await progress(downgradeConnection);
                 const downgradedProject = await deviceAction(tablet, 'showTaskerProject');
                 assert.equal(downgradedProject.form.buttons[0].label.de, 'Ans Handy senden');
-                const sentAfterDowngrade = await progress(downgradedProject, { data: {} });
+                const sentAfterDowngrade = await sendProjectFromDialog(downgradedProject);
                 assert.match(sentAfterDowngrade.message.de, /Download\/Tasker\.prj\.xml/);
                 await progress(sentAfterDowngrade);
                 assert.equal(tablet.sentProjects, 7);
