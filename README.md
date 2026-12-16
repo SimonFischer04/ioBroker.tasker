@@ -33,7 +33,7 @@ The bearer token authorizes commands at the Tasker endpoint. The Device Manager 
 
 Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. The device's update dialog provides the XML download and import steps. In Tasker, replace the **ioBroker** project, enable the **ioBroker HTTP** profile, and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
 
-**Send to phone** saves the bundled XML in Android's **Downloads** folder through a signed handler update. It works with project v1 and v2. Tasker needs file access to Downloads. ioBroker reports the filename so you can select it when importing the project in Tasker.
+**Send to phone** saves the bundled XML in Android's **Downloads** through a signed handler update. It works with project v1 and v2. Tasker needs file access to Downloads. On storage that does not support hard links, Tasker saves the XML in its own folder under Downloads. ioBroker reports the path so you can select the file when importing the project in Tasker.
 
 ## Data points
 
@@ -87,7 +87,7 @@ npm run build
 npm run test:integration
 ```
 
-For changes to the handler or its minimum project version, increase `handlerVersion` in `tasker/project.json`. For changes to the importable Tasker project, increase `version` in the same file. Run `npm run build:phone -- /path/to/release-private.pem` and commit the regenerated `tasker/handler-release.json` and any changes to `admin/Tasker.prj.xml`. PR tests verify the checked-in bundle's signature, source and revision metadata using the public key. Store the private key outside the repository.
+For changes to the handler or its minimum project version, increase both handler revisions in `tasker/project.json`. Set `legacyHandlerVersion` above the previous `handlerVersion`, then set `handlerVersion` above `legacyHandlerVersion`. For changes to the importable Tasker project, increase `version` in the same file. Run `npm run build:phone -- /path/to/release-private.pem` and commit the regenerated `tasker/handler-release.json` and any changes to `admin/Tasker.prj.xml`. PR tests verify the checked-in bundle's signatures, source and revision metadata using the public key. Store the private key outside the repository.
 
 To rotate the signing key, increase both versions and run `npm run build:phone -- /path/to/new-key.pem <handlerVersion> --new-project-key`. Commit the updated public key and generated files. Devices need to reimport the project that pins the new key.
 

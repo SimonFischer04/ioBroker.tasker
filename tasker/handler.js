@@ -1,14 +1,54 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
-/* global bridge_request, bridge_tasks, handler_mode, listFiles, shell */
+/* global bridge_file, bridge_request, bridge_tasks, handler_mode, listFiles, readFile, shell */
 var handler_ready = '0';
 var handler_status = '500';
 var handler_body = '{"ok":false,"error":"Handler did not respond"}';
 var handler_task = '';
 var bridgeTaskNames = ['ioBroker Dispatch', 'ioBroker Setup'];
+var legacyProject = '@@TASKER_LEGACY_PROJECT@@' === 'true';
 
-function listTasks() {
+function executingProject() {
+    if (legacyProject) {
+        return 1;
+    }
+    if (handler_mode === 'selfTest') {
+        return 2;
+    }
+    // Both installed dispatchers stage the script in Tasker's private files directory.
+    // Read the dispatcher from the configuration Tasker loads at startup.
+    var file = typeof bridge_file === 'string' ? bridge_file : '';
+    if (!/^\/data\/(?:user\/\d+|data)\/[\w.]+\/files\/iobroker-handler-[\w-]+\.js$/.test(file)) {
+        return 0;
+    }
+    try {
+        var config = readFile(file.replace(/[^/]+$/, 'autobackup.xml'));
+        if (typeof config !== 'string') {
+            return 0;
+        }
+        var dispatchers = (config.match(/<Task\b[^>]*>[\s\S]*?<\/Task>/g) || []).filter(task =>
+            /<nme>ioBroker Dispatch<\/nme>/.test(task),
+        );
+        if (dispatchers.length === 1) {
+            var revisions = [...dispatchers[0].matchAll(/\bint project = ([12]);/g)];
+            if (revisions.length === 3 && revisions.every(revision => revision[1] === revisions[0][1])) {
+                return Number(revisions[0][1]);
+            }
+        }
+    } catch {
+        // A missing or unreadable configuration cannot establish support for arbitrary task names.
+    }
+    return 0;
+}
+
+function listTasks(projectVersion) {
     var tasks = typeof bridge_tasks !== 'undefined' && Array.isArray(bridge_tasks) ? bridge_tasks : [];
-    return tasks.filter(name => typeof name === 'string' && name.trim() && !bridgeTaskNames.includes(name));
+    return tasks.filter(
+        name =>
+            typeof name === 'string' &&
+            name.trim() &&
+            !bridgeTaskNames.includes(name) &&
+            (projectVersion === 2 || (name.startsWith('ioBroker: ') && name.length > 'ioBroker: '.length)),
+    );
 }
 
 function writeBundledProject() {
@@ -28,12 +68,13 @@ function writeBundledProject() {
             .map(path => path.split('/').pop());
         var occupied = new Set(files.map(name => name.toLowerCase()));
         for (var existing of files) {
-            if (!/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
+            var file = /^ioBroker Tasker-[a-zA-Z0-9]{12}$/.test(existing) ? `${existing}/Tasker.prj.xml` : existing;
+            if (file === existing && !/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
                 continue;
             }
-            var contents = runFileCommand(`base64 < '/sdcard/Download/${existing}'`);
+            var contents = runFileCommand(`base64 < '/sdcard/Download/${file}'`);
             if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
-                return [200, { ok: true, projectPath: `Download/${existing}` }];
+                return [200, { ok: true, projectPath: `Download/${file}` }];
             }
         }
         for (var index = 0; ; index++) {
@@ -41,14 +82,33 @@ function writeBundledProject() {
             if (occupied.has(name.toLowerCase())) {
                 continue;
             }
-            var path = `Download/${name}`;
-            // Decode in the shell so Tasker leaves percent variables in the XML intact.
-            var command =
-                `set -C; if [ -e '/sdcard/${path}' ]; then echo occupied; ` +
-                `elif echo '${projectBase64}' | base64 -d > '/sdcard/${path}'; then echo saved; fi`;
+            // A hard link publishes the complete XML without replacing an existing entry.
+            // On shared storage without links, publish its uniquely named directory instead.
+            var command = [
+                "downloads='/sdcard/Download'",
+                `name='${name}'`,
+                'target="$downloads/$name"',
+                'tmp=$(mktemp -d "$downloads/.iobroker-tasker.XXXXXXXXXXXX") || exit 1',
+                'trap \'if [ -n "$tmp" ]; then rm -f -- "$tmp/Tasker.prj.xml"; rmdir -- "$tmp"; fi\' EXIT',
+                "trap 'exit 1' HUP INT TERM",
+                `expected='${projectBase64}'`,
+                'echo "$expected" | base64 -d > "$tmp/Tasker.prj.xml" || exit 1',
+                '[ "$(base64 < "$tmp/Tasker.prj.xml" | tr -d \'\r\n\')" = "$expected" ] || exit 1',
+                'if ln -T -- "$tmp/Tasker.prj.xml" "$target" 2>/dev/null; then',
+                '    echo "$name"',
+                'elif [ -e "$target" ] || [ -L "$target" ]; then',
+                '    echo occupied',
+                'else',
+                '    folder="ioBroker Tasker-${tmp##*.}"',
+                '    if mv -nT -- "$tmp" "$downloads/$folder" && [ ! -e "$tmp" ]; then',
+                '        tmp=',
+                '        echo "$folder/Tasker.prj.xml"',
+                '    fi',
+                'fi',
+            ].join('\n');
             var result = String(runFileCommand(command) || '').trim();
-            if (result === 'saved') {
-                return [200, { ok: true, projectPath: path }];
+            if (result === name || /^ioBroker Tasker-[a-zA-Z0-9]{12}\/Tasker\.prj\.xml$/.test(result)) {
+                return [200, { ok: true, projectPath: `Download/${result}` }];
             }
             if (result !== 'occupied') {
                 break;
@@ -62,12 +122,22 @@ function writeBundledProject() {
 
 function handle(request) {
     switch (request.op) {
-        case 'status':
-            return request.saveProject === true ? writeBundledProject() : [200, { ok: true }];
+        case 'status': {
+            if (request.saveProject === true) {
+                return writeBundledProject();
+            }
+            if (legacyProject || (handler_mode !== 'selfTest' && executingProject() === 1)) {
+                var screen = String(global('SCREEN'));
+                return screen === 'on' || screen === 'off'
+                    ? [200, { ok: true, display: screen === 'on' }]
+                    : [503, { ok: false, error: 'Display state is unavailable.' }];
+            }
+            return [200, { ok: true }];
+        }
         case 'listTasks':
-            return [200, { ok: true, tasks: listTasks() }];
+            return [200, { ok: true, tasks: listTasks(executingProject()) }];
         case 'run':
-            if (typeof request.task !== 'string' || !listTasks().includes(request.task)) {
+            if (typeof request.task !== 'string' || !listTasks(executingProject()).includes(request.task)) {
                 return [404, { ok: false, error: 'Task is missing or reserved for the ioBroker project.' }];
             }
             handler_task = request.task;
@@ -80,7 +150,7 @@ function handle(request) {
 if (handler_mode === 'selfTest') {
     var statusTest = handle({ op: 'status' });
     var rejectTest = handle({ op: 'run', task: bridgeTaskNames[0] });
-    if (statusTest[0] === 200 && rejectTest[0] === 404) {
+    if ((statusTest[0] === 200 || (legacyProject && statusTest[0] === 503)) && rejectTest[0] === 404) {
         handler_ready = '1';
     }
 } else {

@@ -9,8 +9,9 @@ const { TaskerClient, loadRelease, taskId } = require('../../build/lib/protocol'
 const { taskerProjectVersion } = require('../../build/lib/project');
 
 const root = path.join(__dirname, '../..');
-const release = loadRelease(path.join(root, 'tasker'));
 const legacyProject = process.env.TASKER_E2E_PROJECT === 'legacy';
+const bundleDirectory = path.join(root, 'tasker');
+const release = loadRelease(bundleDirectory, legacyProject ? 'legacy' : 'current');
 const installedProjectVersion = legacyProject ? 1 : taskerProjectVersion;
 const serial = process.env.ANDROID_SERIAL;
 const port = Number(process.env.TASKER_E2E_PORT);
@@ -20,12 +21,14 @@ const token = readFileSync(process.env.TASKER_E2E_TOKEN_FILE, 'ascii');
 const endpoint = { host: '127.0.0.1', port, token };
 const marker = 'Smoke marker';
 const unselectedTask = 'Smoke unselected task';
+const legacyTask = 'ioBroker: Smoke legacy task';
 
 function adb(...args) {
     return execFileSync('adb', ['-s', serial, ...args], { timeout: 15_000, encoding: 'utf8' });
 }
 
 function assertFileMatches(file, expected) {
+    // adb exec-out quotes each remote argument itself, including filenames with spaces.
     const received = execFileSync('adb', ['-s', serial, 'exec-out', 'cat', file], { timeout: 15_000 });
     const sha256 = value => createHash('sha256').update(value).digest('hex');
     assert.equal(sha256(received), sha256(expected), `Unexpected contents in ${file}`);
@@ -54,7 +57,7 @@ tests.integration(root, {
     defineAdditionalTests({ suite }) {
         suite('Tasker on Android', getHarness => {
             it('pairs, verifies signatures, saves the project and runs tasks by name or button', async function () {
-                this.timeout(150_000);
+                this.timeout(240_000);
 
                 const client = new TaskerClient(endpoint);
                 const hello = await client.hello();
@@ -67,6 +70,9 @@ tests.integration(root, {
                     /rejected.*token/,
                 );
                 await assert.rejects(client.install({ ...release, signature: 'YQ==' }), /HTTP 422/);
+                if (legacyProject) {
+                    await assert.rejects(client.install(loadRelease(bundleDirectory)), /HTTP 422/);
+                }
 
                 const harness = getHarness();
                 await harness.changeAdapterConfig('tasker', { native: { pollInterval: 5 } });
@@ -95,8 +101,8 @@ tests.integration(root, {
                 assert.equal(pairing.result?.refresh, true, 'Tasker did not pair');
                 assert.equal((await send('dm:loadDevices')).total, 1);
                 await until(
-                    async () => (await state('info.projectVersion'))?.val === String(installedProjectVersion),
-                    'Tasker did not report its project version',
+                    async () => (await state('info.handlerVersion'))?.val === String(release.version),
+                    'Tasker did not activate its compatible signed handler',
                 );
 
                 const projectFile = '/sdcard/Download/Tasker.prj.xml';
@@ -114,26 +120,38 @@ tests.integration(root, {
                 const sent = await progress(project, {});
                 assert.equal(sent.type, 'message');
                 assert.equal(typeof sent.message, 'object', String(sent.message));
-                assert.match(sent.message.en, /Download\/Tasker\.prj\.xml/);
-                assertFileMatches(projectFile, xml);
+                const sentPath = /as (Download\/(?:ioBroker Tasker-[a-zA-Z0-9]{12}\/)?Tasker\.prj\.xml)\.$/.exec(
+                    sent.message.en,
+                );
+                assert(sentPath, sent.message.en);
+                assertFileMatches(`/sdcard/${sentPath[1]}`, xml);
                 const afterSend = await client.hello();
                 assert.equal(afterSend.projectVersion, installedProjectVersion);
                 assert.equal(afterSend.handlerVersion, release.version);
                 await progress(sent);
 
+                adb('shell', 'rm', `'/sdcard/${sentPath[1]}'`);
                 const other = path.join(__dirname, 'Smoke.prj.xml');
                 adb('push', other, projectFile);
-                const alternate = 'Download/Tasker (1).prj.xml';
-                assert.equal(await client.saveProject(), alternate);
+                const alternate = await client.saveProject();
+                assert.match(
+                    alternate,
+                    /^Download\/(?:Tasker \(1\)|ioBroker Tasker-[a-zA-Z0-9]{12}\/Tasker)\.prj\.xml$/,
+                );
                 assert.equal(await client.saveProject(), alternate);
                 assertFileMatches(projectFile, readFileSync(other));
                 assertFileMatches(`/sdcard/${alternate}`, xml);
                 adb('shell', 'rm', projectFile);
                 assert.equal(await client.saveProject(), alternate);
                 adb('shell', 'test', '!', '-e', projectFile);
+                assert(!adb('shell', 'ls', '-A', '/sdcard/Download').includes('.iobroker-tasker.'));
 
                 if (legacyProject) {
                     assert.equal((await state('info.projectReimportRequired'))?.val, true);
+                    assert.deepEqual(await client.listTasks(), [legacyTask]);
+                    await assert.rejects(client.run(unselectedTask), /HTTP 404/);
+                    await client.run(legacyTask);
+                    await until(() => hasTaskerFile('iobroker-e2e-legacy'), 'Tasker did not run its approved v1 task');
                     const legacyRun = await send('runTask', { deviceId: hello.deviceId, task: unselectedTask });
                     assert.equal(legacyRun.ok, false);
                     assert.match(legacyRun.error, /Import Tasker project v2/);
@@ -187,6 +205,56 @@ tests.integration(root, {
                 );
                 assert.equal((await state('control.runTask'))?.ack, false);
                 assert.equal((await state('info.online'))?.val, false);
+
+                console.log('Reimporting the released Tasker project v1');
+                execFileSync(
+                    'python3',
+                    [path.join(__dirname, 'setup.py'), '--reimport', process.env.TASKER_E2E_LEGACY_PROJECT],
+                    {
+                        timeout: 125_000,
+                        stdio: 'inherit',
+                    },
+                );
+
+                async function verifyDowngrade(stage) {
+                    await until(async () => {
+                        try {
+                            return (await client.hello()).projectVersion === 1;
+                        } catch {
+                            return false;
+                        }
+                    }, `Tasker did not expose project v1 ${stage}`);
+                    const downgraded = await client.hello();
+                    assert.equal(downgraded.deviceId, hello.deviceId);
+                    assert.equal(downgraded.handlerVersion, release.version);
+                    assert.deepEqual(await client.listTasks(), [legacyTask]);
+                    await assert.rejects(client.run(unselectedTask), /HTTP 404/);
+                    adb('shell', 'rm', '-f', '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-e2e-legacy');
+                    await client.run(legacyTask);
+                    await until(
+                        () => hasTaskerFile('iobroker-e2e-legacy'),
+                        `Tasker did not run its approved v1 task ${stage}`,
+                    );
+                    const response = await fetch(`http://127.0.0.1:${port}/iobroker`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ op: 'status' }),
+                        signal: AbortSignal.timeout(6000),
+                    });
+                    assert.equal(response.status, 200);
+                    const status = await response.json();
+                    assert.equal(status.ok, true);
+                    assert.equal(typeof status.display, 'boolean');
+                }
+
+                await verifyDowngrade('after reimport');
+                console.log('Verified the v1 HTTP contract after reimport; restarting Tasker');
+                adb('shell', 'am', 'force-stop', 'net.dinglisch.android.taskerm');
+                execFileSync('python3', [path.join(__dirname, 'setup.py'), '--launch'], {
+                    timeout: 60_000,
+                    stdio: 'inherit',
+                });
+                await verifyDowngrade('after restart');
             });
         });
     },

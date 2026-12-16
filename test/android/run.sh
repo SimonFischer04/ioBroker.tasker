@@ -27,10 +27,11 @@ cleanup() {
 trap cleanup EXIT
 
 project_file=admin/Tasker.prj.xml
+export TASKER_E2E_LEGACY_PROJECT="$RUNNER_TEMP/tasker-project-v1/Tasker.prj.xml"
+mkdir -p "$(dirname "$TASKER_E2E_LEGACY_PROJECT")"
+git show v0.0.2:admin/Tasker.prj.xml > "$TASKER_E2E_LEGACY_PROJECT"
 if [[ "${TASKER_E2E_PROJECT:-bundled}" == legacy ]]; then
-    mkdir -p "$RUNNER_TEMP/tasker-project-v1"
-    project_file="$RUNNER_TEMP/tasker-project-v1/Tasker.prj.xml"
-    git show v0.0.2:admin/Tasker.prj.xml > "$project_file"
+    project_file="$TASKER_E2E_LEGACY_PROJECT"
 fi
 python3 test/android/setup.py "$RUNNER_TEMP/Tasker.apk" "$TASKER_E2E_TOKEN_FILE" "$project_file"
 printf '::add-mask::%s\n' "$(<"$TASKER_E2E_TOKEN_FILE")"

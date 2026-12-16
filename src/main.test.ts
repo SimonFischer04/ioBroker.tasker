@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -12,9 +13,12 @@ import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
 const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
 const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml'), 'utf8');
-const handler = readFileSync(join(directory, 'handler.js'), 'utf8').replace("'@@TASKER_PROJECT_XML@@'", () =>
-    JSON.stringify(Buffer.from(projectXml).toString('base64')),
-);
+const handlerTemplate = readFileSync(join(directory, 'handler.js'), 'utf8');
+const handlerFor = (legacy: boolean): string =>
+    handlerTemplate
+        .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(projectXml).toString('base64')))
+        .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy)));
+const handler = handlerFor(false);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
 const token = 'ab'.repeat(32);
 
@@ -61,6 +65,11 @@ describe('Phone requests', () => {
         ] as const) {
             const context = {
                 handler_mode: 'execute',
+                bridge_file: '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-handler-123.js',
+                readFile: (path: string) => {
+                    assert(path.endsWith('/files/autobackup.xml'));
+                    return projectXml;
+                },
                 bridge_request: JSON.stringify(request),
                 bridge_tasks: [...tasks, '', 'ioBroker Dispatch', 'ioBroker Setup'],
             };
@@ -84,6 +93,57 @@ describe('Phone requests', () => {
         assert.equal(Reflect.get(context, 'handler_task'), '');
     });
 
+    it('applies v1 task restrictions when the modern handler remains active after a downgrade', () => {
+        for (const [request, status] of [
+            [{ op: 'status' }, '200'],
+            [{ op: 'listTasks' }, '200'],
+            [{ op: 'run', task: 'Night mode' }, '404'],
+            [{ op: 'run', task: 'ioBroker: Night mode' }, '200'],
+        ] as const) {
+            const context = {
+                handler_mode: 'execute',
+                bridge_file: '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-handler-123.js',
+                readFile: () => projectXml.replaceAll('int project = 2;', 'int project = 1;'),
+                bridge_request: JSON.stringify(request),
+                bridge_tasks: ['Night mode', 'ioBroker: Night mode'],
+                global: () => 'on',
+            };
+            runInNewContext(handler, context);
+            assert.equal(Reflect.get(context, 'handler_status'), status);
+            if (request.op === 'listTasks') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, ['ioBroker: Night mode']);
+            } else if (request.op === 'status') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, display: true });
+            }
+        }
+    });
+
+    it('keeps the original project v1 HTTP task and status behavior', () => {
+        const legacyHandler = handlerFor(true);
+        const oldTask = 'ioBroker: Existing automation';
+        for (const [request, status, expectedTask] of [
+            [{ op: 'status' }, '200', ''],
+            [{ op: 'listTasks' }, '200', ''],
+            [{ op: 'run', task: 'Night mode' }, '404', ''],
+            [{ op: 'run', task: oldTask }, '200', oldTask],
+        ] as const) {
+            const context = {
+                handler_mode: 'execute',
+                bridge_request: JSON.stringify(request),
+                bridge_tasks: ['Night mode', oldTask, 'ioBroker: '],
+                global: () => 'on',
+            };
+            runInNewContext(legacyHandler, context);
+            assert.equal(Reflect.get(context, 'handler_status'), status);
+            assert.equal(Reflect.get(context, 'handler_task'), expectedTask);
+            if (request.op === 'listTasks') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')).tasks, [oldTask]);
+            } else if (request.op === 'status') {
+                assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, display: true });
+            }
+        }
+    });
+
     it('saves only the signed project and preserves different files in Downloads', () => {
         const existing = 'Download/tasker.prj.xml';
         const competing = 'Download/Tasker (1).prj.xml';
@@ -99,16 +159,18 @@ describe('Phone requests', () => {
                 if (read) {
                     return Buffer.from(files.get(read[1])!).toString('base64');
                 }
-                const write = /echo '([A-Za-z0-9+/=]+)' \| base64 -d > '\/sdcard\/(Download\/[^']+)'/.exec(command);
-                assert(command.startsWith('set -C; '));
-                assert(write);
-                if (write[2] === competing) {
+                const target = /^name='([^']+)'$/m.exec(command);
+                const data = /^expected='([A-Za-z0-9+/=]+)'$/m.exec(command);
+                assert(target && data);
+                const path = `Download/${target[1]}`;
+                assert(command.includes('ln -T -- "$tmp/Tasker.prj.xml" "$target"'));
+                if (path === competing) {
                     files.set(competing, 'a concurrent download');
                     return 'occupied\n';
                 }
-                assert(!files.has(write[2]));
-                files.set(write[2], Buffer.from(write[1], 'base64').toString('utf8'));
-                return 'saved\n';
+                assert(!files.has(path));
+                files.set(path, Buffer.from(data[1], 'base64').toString('utf8'));
+                return `${target[1]}\n`;
             },
         };
         function send(): void {
@@ -142,6 +204,78 @@ describe('Phone requests', () => {
         runInNewContext(handler, context);
         assert.equal(Reflect.get(context, 'handler_status'), '403');
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
+    });
+
+    it('cleans up staged downloads after decoding or publishing fails', function () {
+        if (process.platform === 'win32') {
+            this.skip();
+        }
+        const download = mkdtempSync(join(tmpdir(), 'tasker-download-'));
+        try {
+            for (const failure of [
+                'base64() { echo partial; return 1; }',
+                'base64() { echo partial; }',
+                'ln() { return 1; }; mv() { return 1; }',
+            ]) {
+                const context = {
+                    handler_mode: 'execute',
+                    bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+                    listFiles: () => '',
+                    shell: (command: string) => {
+                        const localCommand = command.replaceAll('/sdcard/Download', download.replaceAll("'", "'\\''"));
+                        const result = spawnSync('sh', ['-c', `${failure}\n${localCommand}`], { encoding: 'utf8' });
+                        assert.ifError(result.error);
+                        return result.stdout;
+                    },
+                };
+                runInNewContext(handler, context);
+                assert.equal(Reflect.get(context, 'handler_status'), '403');
+                assert.equal(Reflect.get(context, 'handler_ready'), '1');
+                assert.deepEqual(readdirSync(download), []);
+            }
+        } finally {
+            rmSync(download, { recursive: true, force: true });
+        }
+    });
+
+    it('never touches a concurrent destination file and reuses a complete copy in a project folder', function () {
+        if (process.platform !== 'linux') {
+            this.skip();
+        }
+        const download = mkdtempSync(join(tmpdir(), 'tasker-download-'));
+        try {
+            const existing = join(download, 'Tasker.prj.xml');
+            const send = (): string => {
+                const context = {
+                    handler_mode: 'execute',
+                    bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
+                    listFiles: () => readdirSync(download).join('\n'),
+                    shell: (command: string) => {
+                        if (command.includes('ln -T') && !readdirSync(download).includes('Tasker.prj.xml')) {
+                            // Create the destination after listing Downloads, just before publication.
+                            writeFileSync(existing, 'concurrent download', { flag: 'wx' });
+                        }
+                        const localCommand = command.replaceAll('/sdcard/Download', download.replaceAll("'", "'\\''"));
+                        const result = spawnSync('sh', ['-c', `ln() { return 1; }\n${localCommand}`], {
+                            encoding: 'utf8',
+                        });
+                        assert.ifError(result.error);
+                        return result.stdout;
+                    },
+                };
+                runInNewContext(handler, context);
+                assert.equal(Reflect.get(context, 'handler_status'), '200');
+                return JSON.parse(Reflect.get(context, 'handler_body')).projectPath;
+            };
+            const saved = send();
+            assert.match(saved, /^Download\/ioBroker Tasker-\w{12}\/Tasker\.prj\.xml$/);
+            assert.equal(readFileSync(join(download, saved.slice('Download/'.length)), 'utf8'), projectXml);
+            assert.equal(readFileSync(existing, 'utf8'), 'concurrent download');
+            assert.equal(send(), saved);
+            assert.deepEqual(readdirSync(download).sort(), ['Tasker.prj.xml', saved.split('/')[1]].sort());
+        } finally {
+            rmSync(download, { recursive: true, force: true });
+        }
     });
 
     it('limits the time used by file commands so the handler can report a failed send', () => {
@@ -180,6 +314,10 @@ describe('Tasker releases', () => {
         assert.equal(release.version, project.handlerVersion);
         assert.equal(release.minProjectVersion, project.minProjectVersionForHandler);
         assert.equal(Buffer.from(release.script, 'base64').toString('utf8'), handler);
+        const legacy = loadRelease(directory, 'legacy');
+        assert.equal(legacy.version, project.legacyHandlerVersion);
+        assert.equal(legacy.minProjectVersion, 1);
+        assert.equal(Buffer.from(legacy.script, 'base64').toString('utf8'), handlerFor(true));
         const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tasker-signature-'));
         try {
             copyFileSync(join(directory, 'release-public.pem'), join(temporaryDirectory, 'release-public.pem'));

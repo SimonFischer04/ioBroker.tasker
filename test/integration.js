@@ -6,7 +6,9 @@ const { tests } = require('@iobroker/testing');
 const { loadRelease, taskId } = require('../build/lib/protocol');
 const { taskerProjectVersion } = require('../build/lib/project');
 
-const release = loadRelease(path.join(__dirname, '..', 'tasker'));
+const bundleDirectory = path.join(__dirname, '..', 'tasker');
+const release = loadRelease(bundleDirectory);
+const legacyRelease = loadRelease(bundleDirectory, 'legacy');
 const token = 'ab'.repeat(32);
 const musicTask = 'Play music';
 const prefixedTask = 'ioBroker: Existing automation';
@@ -45,6 +47,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         }
         const { op, manifest, signature, script, task, saveProject } = JSON.parse(Buffer.concat(chunks).toString());
         const result = { ok: true };
+        const bundled = device.projectVersion === 1 ? legacyRelease : release;
         switch (op) {
             case 'hello':
                 Object.assign(result, {
@@ -58,11 +61,20 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                 break;
             case 'update':
                 device.updateAttempts++;
-                assert.equal(manifest, release.manifest);
-                assert.equal(signature, release.signature);
-                assert.equal(script, release.script);
-                assert(device.projectVersion >= release.minProjectVersion);
-                if (release.version <= device.highestHandlerVersion) {
+                assert.equal(manifest, bundled.manifest);
+                assert.equal(signature, bundled.signature);
+                assert.equal(script, bundled.script);
+                assert(device.projectVersion >= bundled.minProjectVersion);
+                if (device.interruptUpdate) {
+                    request.socket.destroy();
+                    return;
+                }
+                if (device.rejectUpdate) {
+                    response.statusCode = 422;
+                    Object.assign(result, { ok: false, error: 'The candidate handler failed its self-test.' });
+                    break;
+                }
+                if (bundled.version <= device.highestHandlerVersion) {
                     response.statusCode = 409;
                     Object.assign(result, {
                         ok: false,
@@ -70,8 +82,8 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                     });
                     break;
                 }
-                device.handlerVersion = release.version;
-                device.highestHandlerVersion = release.version;
+                device.handlerVersion = bundled.version;
+                device.highestHandlerVersion = bundled.version;
                 device.updates++;
                 break;
             case 'listTasks':
@@ -83,7 +95,10 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                 break;
             case 'status':
                 assert.equal(saveProject, true);
-                assert.equal(device.handlerVersion, release.version);
+                assert([release.version, legacyRelease.version].includes(device.handlerVersion));
+                if (device.saveDelay) {
+                    await delay(device.saveDelay);
+                }
                 device.sentProjects++;
                 result.projectPath = 'Download/Tasker.prj.xml';
                 break;
@@ -246,7 +261,7 @@ tests.integration(path.join(__dirname, '..'), {
                 ]);
                 phones.push(direct);
                 const previousHandlerVersion = 1;
-                const tablet = await phone(deviceIds[1], 'play', 1, previousHandlerVersion, [calendarTask, photoTask]);
+                const tablet = await phone(deviceIds[1], 'play', 1, 8, [calendarTask, photoTask]);
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -287,6 +302,10 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => (await value(tablet, 'info.projectReimportRequired')) === true,
                     'tablet did not report the required project reimport',
                 );
+                await until(
+                    async () => (await value(tablet, 'info.handlerVersion')) === String(legacyRelease.version),
+                    'tablet did not replace its previous handler automatically',
+                );
                 for (const action of ['update', 'tasks', 'showTaskerProject']) {
                     const oldProject = await deviceAction(tablet, action);
                     assert.equal(oldProject.type, 'form', oldProject.message);
@@ -301,19 +320,70 @@ tests.integration(path.join(__dirname, '..'), {
                     assert.match(items.reload.text.de, /Tasks laden/);
                     assert.equal((await progress(oldProject)).result?.refresh, 'none');
                 }
-                assert.equal(tablet.updateAttempts, 0);
+                assert.equal(tablet.updateAttempts, 1);
                 assert.equal(tablet.sentProjects, 0);
+                tablet.handlerVersion = legacyRelease.version - 1;
+                await until(
+                    async () => /rolled back a handler/.test(await value(tablet, 'info.lastError')),
+                    'tablet did not report the v1 rollback during polling',
+                );
+                const importRecovery = `Import the bundled Tasker project v${taskerProjectVersion}, then retry the handler update.`;
+                assert.equal(await value(tablet, 'info.lastError'), `Tasker rolled back a handler. ${importRecovery}`);
+                const retryAfterRollback = await deviceAction(tablet, 'update');
+                assert.equal(retryAfterRollback.type, 'message');
+                assert.equal(retryAfterRollback.message, `Tasker rolled back a handler. ${importRecovery}`);
+                await progress(retryAfterRollback);
+
+                tablet.highestHandlerVersion = release.version;
+                const retryWithoutNewerHandler = await deviceAction(tablet, 'update');
+                assert.equal(retryWithoutNewerHandler.type, 'message');
+                assert.equal(
+                    retryWithoutNewerHandler.message,
+                    `Tasker rolled back a handler. Install an adapter with a handler revision newer than ${release.version}.`,
+                );
+                await progress(retryWithoutNewerHandler);
+                tablet.highestHandlerVersion = legacyRelease.version;
+                tablet.handlerVersion = legacyRelease.version;
+
                 const updateDialog = await deviceAction(tablet, 'tasks');
+                tablet.saveDelay = 6_200;
                 const sent = await progress(updateDialog, { data: {} });
+                tablet.saveDelay = 0;
                 assert.equal(sent.type, 'message');
                 assert.match(sent.message.de, /Download\/Tasker\.prj\.xml/);
                 assert.equal((await progress(sent)).result?.refresh, 'none');
                 assert.equal(await value(tablet, 'info.projectVersion'), '1');
+                assert.equal(await value(tablet, 'info.handlerVersion'), String(legacyRelease.version));
                 assert.equal(await value(tablet, 'info.projectReimportRequired'), true);
                 const unsupported = await runTask(tablet, calendarTask);
                 assert.match(unsupported.error, /Import Tasker project v2/);
                 assert.equal(tablet.calls.length, 0);
+                tablet.rejectUpdate = true;
                 tablet.projectVersion = taskerProjectVersion;
+                await until(
+                    () => tablet.updateAttempts === 2,
+                    'poll did not try the new handler after a project change',
+                );
+                await send('dm:loadDevices');
+                const sentAfterRejection = await deviceAction(tablet, 'sendTaskerProject');
+                assert.equal(sentAfterRejection.type, 'message');
+                assert.match(sentAfterRejection.message.de, /Download\/Tasker\.prj\.xml/);
+                await progress(sentAfterRejection);
+                assert.equal(tablet.handlerVersion, legacyRelease.version);
+                assert.equal(tablet.updateAttempts, 3);
+                assert.equal(tablet.sentProjects, 2);
+                tablet.rejectUpdate = false;
+                tablet.interruptUpdate = true;
+                await send('dm:loadDevices');
+                const sentAfterInterruption = await deviceAction(tablet, 'sendTaskerProject');
+                assert.equal(sentAfterInterruption.type, 'message', sentAfterInterruption.message);
+                assert.match(sentAfterInterruption.message.de, /Download\/Tasker\.prj\.xml/);
+                await progress(sentAfterInterruption);
+                assert.equal(tablet.handlerVersion, legacyRelease.version);
+                assert.equal(tablet.updateAttempts, 4);
+                assert.equal(tablet.sentProjects, 3);
+                tablet.interruptUpdate = false;
+
                 await send('dm:loadDevices');
                 const sentFromCard = await deviceAction(tablet, 'sendTaskerProject');
                 assert.equal(sentFromCard.type, 'message');
@@ -326,35 +396,59 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(await value(tablet, 'info.projectVersion'), String(taskerProjectVersion));
                 assert.equal(await value(tablet, 'info.projectReimportRequired'), false);
                 assert.equal(await value(tablet, 'info.taskerUpdateAvailable'), null);
-                assert.equal(tablet.updates, 1);
-                assert.equal(tablet.sentProjects, 2);
+                assert.equal(tablet.updates, 2);
+                assert.equal(tablet.sentProjects, 4);
 
                 const currentProject = await deviceAction(tablet, 'showTaskerProject');
                 assert.equal(currentProject.type, 'form');
                 assert.equal(currentProject.form.buttons[0].label.de, 'Ans Handy senden');
                 assert.equal(currentProject.form.ignoreApplyDisabled, true);
                 assert.equal((await progress(currentProject)).result?.refresh, 'none');
-                assert.equal(tablet.sentProjects, 2);
+                assert.equal(tablet.sentProjects, 4);
                 const sendDialog = await deviceAction(tablet, 'showTaskerProject');
                 const sentFromDialog = await progress(sendDialog, { data: {} });
                 assert.equal(sentFromDialog.type, 'message');
                 assert.match(sentFromDialog.message.de, /Download\/Tasker\.prj\.xml/);
                 assert.equal((await progress(sentFromDialog)).result?.refresh, 'none');
-                assert.equal(tablet.sentProjects, 3);
+                assert.equal(tablet.sentProjects, 5);
 
                 const findTablet = async () =>
                     (await send('dm:loadDevices')).add.find(card => card.id === tablet.deviceId);
+                tablet.handlerVersion = legacyRelease.version;
+                const rolledBackTasks = await deviceAction(tablet, 'tasks');
+                assert.equal(rolledBackTasks.type, 'message');
+                assert.match(rolledBackTasks.message, /rolled back a handler/);
+                await progress(rolledBackTasks);
+                assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
+                const fallbackProject = await deviceAction(tablet, 'showTaskerProject');
+                assert.equal(fallbackProject.form.buttons[0].label.de, 'Ans Handy senden');
+                const sentFromFallback = await progress(fallbackProject, { data: {} });
+                assert.match(sentFromFallback.message.de, /Download\/Tasker\.prj\.xml/);
+                await progress(sentFromFallback);
+                assert.equal(tablet.sentProjects, 6);
                 assert((await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 tablet.handlerVersion = release.version + 1;
                 tablet.highestHandlerVersion = tablet.handlerVersion;
                 const differentHandler = await deviceAction(tablet, 'sendTaskerProject');
                 assert.equal(differentHandler.type, 'message');
-                assert.match(differentHandler.message, /Tasker has a newer handler/);
+                assert.match(differentHandler.message, /active Tasker handler differs from the bundle/);
                 await progress(differentHandler);
-                assert.equal(tablet.sentProjects, 3);
+                assert.equal(tablet.sentProjects, 6);
                 assert(!(await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
                 tablet.handlerVersion = release.version;
                 tablet.highestHandlerVersion = release.version;
+                tablet.projectVersion = 1;
+                const downgradeConnection = await deviceAction(tablet, 'testConnection');
+                await progress(downgradeConnection);
+                const downgradedProject = await deviceAction(tablet, 'showTaskerProject');
+                assert.equal(downgradedProject.form.buttons[0].label.de, 'Ans Handy senden');
+                const sentAfterDowngrade = await progress(downgradedProject, { data: {} });
+                assert.match(sentAfterDowngrade.message.de, /Download\/Tasker\.prj\.xml/);
+                await progress(sentAfterDowngrade);
+                assert.equal(tablet.sentProjects, 7);
+                assert.equal(tablet.updateAttempts, 5);
+                assert.match((await runTask(tablet, calendarTask)).error, /Import Tasker project v2/);
+                tablet.projectVersion = taskerProjectVersion;
 
                 direct.tasksOffline = true;
                 const connection = await deviceAction(direct, 'testConnection');
@@ -486,7 +580,12 @@ tests.integration(path.join(__dirname, '..'), {
                     tablet.handlerVersion ? String(tablet.handlerVersion) : '',
                 );
                 assert.equal(await value(tablet, 'info.updateAvailable'), false);
-                assert.equal(tablet.updateAttempts, 1);
+                assert(!(await findTablet()).actions.some(action => action.id === 'sendTaskerProject'));
+                const rollbackDialog = await deviceAction(tablet, 'showTaskerProject');
+                assert.deepEqual(rollbackDialog.form.buttons, ['close']);
+                assert.equal(rollbackDialog.form.schema.items.download.href, '/adapter/tasker/Tasker.prj.xml');
+                await progress(rollbackDialog);
+                assert.equal(tablet.updateAttempts, 5);
                 assert.deepEqual(tablet.calls, [calendarTask]);
 
                 const unassign = await deviceAction(direct, 'tasks');
