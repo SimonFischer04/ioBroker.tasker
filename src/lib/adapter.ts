@@ -406,7 +406,9 @@ export class Tasker extends utils.Adapter {
 
     async retryUpdate(id: string): Promise<void> {
         const device = this.getDevice(id);
-        await this.enqueue(device, () => this.refresh(device, { force: true }));
+        await this.enqueue(device, () =>
+            this.refresh(device, { force: true, checkTasks: false, minimumProjectVersion: 1 }),
+        );
     }
 
     canSendProject(id: string): boolean {

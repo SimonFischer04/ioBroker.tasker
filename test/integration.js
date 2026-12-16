@@ -282,6 +282,16 @@ tests.integration(path.join(__dirname, '..'), {
                 const devices = await send('dm:loadDevices');
                 assert.equal(devices.total, 2);
                 assert.equal(devices.add.length, 2);
+                const directCard = devices.add.find(card => card.id === direct.deviceId);
+                assert.equal(directCard.update, undefined);
+                assert.deepEqual(
+                    directCard.indicators.map(({ text, actionId, value: { stateId } }) => [text.en, actionId, stateId]),
+                    [
+                        ['Handler update', 'update', fullId(direct, 'info.updateAvailable')],
+                        ['Tasker project', 'showTaskerProject', fullId(direct, 'info.projectNotice')],
+                        ['Tasker app', 'downloadTaskerApp', fullId(direct, 'info.taskerUpdateAvailable')],
+                    ],
+                );
                 assert.deepEqual(await send('help'), help);
                 assert.equal(direct.calls.length + tablet.calls.length, 0);
 
@@ -306,7 +316,10 @@ tests.integration(path.join(__dirname, '..'), {
                     async () => (await value(tablet, 'info.handlerVersion')) === String(legacyRelease.version),
                     'tablet did not replace its previous handler automatically',
                 );
-                for (const action of ['update', 'tasks', 'showTaskerProject']) {
+                const handlerUpdate = await deviceAction(tablet, 'update');
+                assert.equal(handlerUpdate.type, 'result');
+                assert.equal(handlerUpdate.result.refresh, 'devices');
+                for (const action of ['tasks', 'showTaskerProject']) {
                     const oldProject = await deviceAction(tablet, action);
                     assert.equal(oldProject.type, 'form', oldProject.message);
                     const items = oldProject.form.schema.items;
