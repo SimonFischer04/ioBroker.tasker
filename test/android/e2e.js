@@ -117,7 +117,14 @@ tests.integration(root, {
                 });
                 assert.equal(project.type, 'form');
                 assert.equal(project.form.buttons[0].label.en, 'Send to phone');
-                const sent = await progress(project, {});
+                let transfer = await progress(project, {});
+                assert.equal(transfer.type, 'progress');
+                assert.equal(transfer.progress.open, true);
+                do {
+                    transfer = await progress(transfer);
+                    assert.equal(transfer.type, 'progress');
+                } while (transfer.progress.open !== false);
+                const sent = await progress(transfer);
                 assert.equal(sent.type, 'message');
                 assert.equal(typeof sent.message, 'object', String(sent.message));
                 const sentPath = /as (Download\/(?:ioBroker Tasker-[a-zA-Z0-9]{12}\/)?Tasker\.prj\.xml)\.$/.exec(
