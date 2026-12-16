@@ -22,7 +22,7 @@ const sendProjectLabel = tr('Send to phone', 'Ans Handy senden');
 const projectProgressIntervalMs = 2_000;
 
 const projectReasons = {
-    update: tr('A newer Tasker project is available.', 'Ein neueres Tasker-Projekt ist verfügbar.'),
+    update: tr('Import the new project XML in Tasker.', 'Die neue Projekt-XML in Tasker importieren.'),
     appUpdates: tr(
         'Reimport to enable app version reporting and update checks. Existing task controls continue to work.',
         'Für App-Version und Update-Check neu importieren. Die bestehende Task-Steuerung funktioniert weiterhin.',
@@ -94,6 +94,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
         context.setTotalDevices(devices.length);
         for (const { id, settings, app, address } of devices) {
             const path = `${this.adapter.namespace}.devices.${id}`;
+            const handlerTarget = this.adapter.availableHandlerVersion(id);
             const info = (state: string, label: ioBroker.StringOrTranslated): ConfigItemAny => ({
                 type: 'state',
                 foreign: true,
@@ -102,6 +103,10 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             });
             const items: Record<string, ConfigItemAny> = {
                 taskerVersion: info('taskerVersion', tr('Installed Tasker app', 'Installierte Tasker-App')),
+                handlerVersion: info(
+                    'handlerVersion',
+                    tr('Installed ioBroker handler', 'Installierter ioBroker-Handler'),
+                ),
                 projectVersion: info('projectVersion', tr('Installed Tasker project', 'Installiertes Tasker-Projekt')),
                 projectLatestVersion: info(
                     'projectLatestVersion',
@@ -147,19 +152,31 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         mapping: { true: 'connected', false: 'disconnected' },
                     },
                 },
-                update: {
-                    available: { stateId: `${path}.info.updateAvailable` },
-                    version: { stateId: `${path}.info.handlerVersion` },
-                    newVersion: this.adapter.availableHandlerVersion(id),
-                },
                 customInfo: { id, schema: { type: 'panel', items } },
                 indicators: [
+                    {
+                        id: 'taskerHandlerUpdateAvailable',
+                        value: { stateId: `${path}.info.updateAvailable` },
+                        color: 'info',
+                        icon: 'update',
+                        text: tr('Handler update', 'Handler-Update'),
+                        tooltip: handlerTarget
+                            ? tr(
+                                  `Install ioBroker handler revision ${handlerTarget} on the phone.`,
+                                  `ioBroker-Handler-Revision ${handlerTarget} auf dem Handy installieren.`,
+                              )
+                            : tr(
+                                  'Update the ioBroker handler on the phone.',
+                                  'ioBroker-Handler auf dem Handy aktualisieren.',
+                              ),
+                        actionId: ACTIONS.UPDATE,
+                    },
                     {
                         id: 'taskerProjectNotice',
                         value: { stateId: `${path}.info.projectNotice` },
                         color: 'warning',
                         icon: 'update',
-                        text: tr('Project', 'Projekt'),
+                        text: tr('Tasker project', 'Tasker-Projekt'),
                         tooltip: tr('Tasker project update information', 'Update-Hinweis zum Tasker-Projekt'),
                         actionId: 'showTaskerProject',
                         levels: Object.entries(projectReasons).map(([value, tooltip]) => ({ value, tooltip })),
@@ -169,6 +186,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         value: { stateId: `${path}.info.taskerUpdateAvailable` },
                         color: 'warning',
                         icon: 'update',
+                        text: tr('Tasker app', 'Tasker-App'),
                         tooltip: tr('Tasker app update available', 'Update für die Tasker-App verfügbar'),
                         ...(app?.edition === 'direct' && { actionId: 'downloadTaskerApp' }),
                     },
@@ -236,8 +254,12 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.toggleDevice(id)),
                     },
                     {
-                        id: 'update',
+                        id: ACTIONS.UPDATE,
                         description: tr('Retry handler update', 'Handler-Update erneut versuchen'),
+                        confirmation: tr(
+                            'Install the ioBroker handler update on the phone?',
+                            'Das ioBroker-Handler-Update auf dem Handy installieren?',
+                        ),
                         handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.retryUpdate(id)),
                     },
                     ...(this.adapter.canSendProject(id)
