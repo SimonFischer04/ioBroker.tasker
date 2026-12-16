@@ -244,6 +244,8 @@ if __name__ == '__main__':
                 raise RuntimeError('The test requires an Android emulator serial')
             if sys.argv[1] == '--launch':
                 finish_onboarding()
+                # Tasker starts monitoring after leaving its editor.
+                key('BACK')
             else:
                 reimport_project(Path(sys.argv[2]))
         else:
