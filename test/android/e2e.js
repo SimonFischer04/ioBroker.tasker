@@ -72,6 +72,9 @@ tests.integration(root, {
                 await assert.rejects(client.install({ ...release, signature: 'YQ==' }), /HTTP 422/);
                 if (legacyProject) {
                     await assert.rejects(client.install(loadRelease(bundleDirectory)), /HTTP 422/);
+                    const releasedHandler = loadRelease(process.env.TASKER_E2E_LEGACY_RELEASE_DIR);
+                    await client.install(releasedHandler);
+                    assert.equal((await client.hello()).handlerVersion, releasedHandler.version);
                 }
 
                 const harness = getHarness();
