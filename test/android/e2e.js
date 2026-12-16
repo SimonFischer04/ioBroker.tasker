@@ -248,8 +248,12 @@ tests.integration(root, {
                 }
 
                 await verifyDowngrade('after reimport');
+                console.log('Verified the v1 HTTP contract after reimport; restarting Tasker');
                 adb('shell', 'am', 'force-stop', 'net.dinglisch.android.taskerm');
-                adb('shell', 'am', 'start', '-n', 'net.dinglisch.android.taskerm/.Tasker');
+                execFileSync('python3', [path.join(__dirname, 'setup.py'), '--launch'], {
+                    timeout: 60_000,
+                    stdio: 'inherit',
+                });
                 await verifyDowngrade('after restart');
             });
         });

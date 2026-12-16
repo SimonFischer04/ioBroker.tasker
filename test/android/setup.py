@@ -239,10 +239,13 @@ def prepare(apk, token_path, project):
 
 if __name__ == '__main__':
     try:
-        if sys.argv[1] == '--reimport':
+        if sys.argv[1] in {'--launch', '--reimport'}:
             if not re.fullmatch(r'emulator-\d+', SERIAL):
                 raise RuntimeError('The test requires an Android emulator serial')
-            reimport_project(Path(sys.argv[2]))
+            if sys.argv[1] == '--launch':
+                finish_onboarding()
+            else:
+                reimport_project(Path(sys.argv[2]))
         else:
             prepare(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
     except subprocess.CalledProcessError as error:
