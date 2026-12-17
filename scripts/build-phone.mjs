@@ -196,10 +196,13 @@ if (releaseBuild) {
 }
 
 function renderHandler(source, readProject, legacy = false) {
+    const xml = readProject();
     return Buffer.from(
         source
             .toString('utf8')
-            .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(readProject()).toString('base64')))
+            // Releases before the XML was embedded as text used base64 inside the signed script.
+            .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(xml).toString('base64')))
+            .replace("'@@TASKER_PROJECT_XML_TEXT@@'", () => JSON.stringify(xml))
             .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy))),
     );
 }
@@ -221,11 +224,15 @@ function signHandler(version, minProjectVersion, legacy) {
         throw new Error('The handler must contain 1 to 65536 bytes.');
     }
     const manifest = manifestFor(script, version, minProjectVersion);
-    return {
+    const signed = {
         manifest,
         signature: sign('sha256', Buffer.from(manifest), key).toString('base64'),
         script: script.toString('base64'),
     };
+    if (Buffer.byteLength(JSON.stringify({ ...signed, op: 'update' })) >= 65_536) {
+        throw new Error('The signed Tasker update request must be smaller than 64 KiB.');
+    }
+    return signed;
 }
 const release = signHandler(handlerVersion, project.minProjectVersionForHandler, false);
 release.legacy = signHandler(project.legacyHandlerVersion, 1, true);

@@ -51,8 +51,25 @@ function listTasks(projectVersion) {
     );
 }
 
+function encodeBase64(text) {
+    var bytes = encodeURIComponent(text).replace(/%([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var encoded = '';
+    for (var index = 0; index < bytes.length; index += 3) {
+        var first = bytes.charCodeAt(index);
+        var second = bytes.charCodeAt(index + 1);
+        var third = bytes.charCodeAt(index + 2);
+        encoded += alphabet[first >> 2];
+        encoded += alphabet[((first & 3) << 4) | (second >> 4)];
+        encoded += index + 1 < bytes.length ? alphabet[((second & 15) << 2) | (third >> 6)] : '=';
+        encoded += index + 2 < bytes.length ? alphabet[third & 63] : '=';
+    }
+    return encoded;
+}
+
 function writeBundledProject() {
-    var projectBase64 = '@@TASKER_PROJECT_XML@@';
+    // Keep the signed package compact while passing only a single line of data to Tasker's shell.
+    var projectBase64 = encodeBase64('@@TASKER_PROJECT_XML_TEXT@@');
     // Leave time for Tasker to return the response before the JavaScript action expires.
     var deadline = Date.now() + 6_000;
     function runFileCommand(command) {

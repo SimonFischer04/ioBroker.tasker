@@ -16,7 +16,7 @@ const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml')
 const handlerTemplate = readFileSync(join(directory, 'handler.js'), 'utf8');
 const handlerFor = (legacy: boolean): string =>
     handlerTemplate
-        .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(projectXml).toString('base64')))
+        .replace("'@@TASKER_PROJECT_XML_TEXT@@'", () => JSON.stringify(projectXml))
         .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy)));
 const handler = handlerFor(false);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
@@ -141,6 +141,15 @@ describe('Phone requests', () => {
             } else if (request.op === 'status') {
                 assert.deepEqual(JSON.parse(Reflect.get(context, 'handler_body')), { ok: true, display: true });
             }
+        }
+    });
+
+    it('encodes UTF-8 project text for the Tasker shell', () => {
+        for (const xml of ["<name>Grüße 📷 &amp; 'Task'</name>\n", 'ab', 'a', '']) {
+            const encoded = runInNewContext(`${handler}\nencodeBase64(${JSON.stringify(xml)});`, {
+                handler_mode: 'selfTest',
+            });
+            assert.equal(encoded, Buffer.from(xml).toString('base64'));
         }
     });
 
@@ -318,6 +327,9 @@ describe('Tasker releases', () => {
         assert.equal(legacy.version, project.legacyHandlerVersion);
         assert.equal(legacy.minProjectVersion, 1);
         assert.equal(Buffer.from(legacy.script, 'base64').toString('utf8'), handlerFor(true));
+        for (const { manifest, signature, script } of [release, legacy]) {
+            assert(Buffer.byteLength(JSON.stringify({ manifest, signature, script, op: 'update' })) < 65_536);
+        }
         const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tasker-signature-'));
         try {
             copyFileSync(join(directory, 'release-public.pem'), join(temporaryDirectory, 'release-public.pem'));
