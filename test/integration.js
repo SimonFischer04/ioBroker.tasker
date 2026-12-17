@@ -648,6 +648,15 @@ tests.integration(path.join(__dirname, '..'), {
                 tablet.interruptUpdate = true;
                 const failedManualUpdate = await updateHandler(tablet);
                 assert.match(failedManualUpdate.message, /Could not connect.*\(update\)/);
+                const { manifest, signature, script } = legacyRelease;
+                const updateBytes = Buffer.byteLength(JSON.stringify({ manifest, signature, script, op: 'update' }));
+                assert.match(
+                    failedManualUpdate.message,
+                    new RegExp(
+                        `\\[(?:UND_ERR_SOCKET|ECONNRESET), before HTTP response headers, ${updateBytes}-byte request, \\d+ ms\\]`,
+                    ),
+                );
+                assert(!failedManualUpdate.message.includes(token));
                 await progress(failedManualUpdate);
                 assert.equal(await value(tablet, 'info.online'), true);
                 assert.equal(tablet.updateAttempts, 5);

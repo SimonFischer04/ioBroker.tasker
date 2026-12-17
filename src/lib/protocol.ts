@@ -110,6 +110,21 @@ export function loadRelease(directory: string, variant: ReleaseVariant = 'curren
 
 export class TaskerConnectionError extends Error {}
 
+function updateTransportDetails(
+    error: unknown,
+    body: string,
+    startedAt: number,
+    responseStatus: number | undefined,
+): string {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = isRecord(cause) ? cause.code : undefined;
+    const transportCode =
+        typeof code === 'string' && /^(?:UND_ERR_[A-Z_]{1,32}|E[A-Z0-9]{2,20})$/.test(code) ? `${code}, ` : '';
+    const stage =
+        responseStatus === undefined ? 'before HTTP response headers' : `reading HTTP ${responseStatus} response`;
+    return ` [${transportCode}${stage}, ${Buffer.byteLength(body)}-byte request, ${Math.round(performance.now() - startedAt)} ms]`;
+}
+
 export class TaskerClient {
     private readonly url: string;
 
@@ -129,27 +144,34 @@ export class TaskerClient {
         timeout = 6000,
     ): Promise<Record<string, unknown>> {
         const deadline = AbortSignal.timeout(timeout);
+        const body = JSON.stringify({ ...input, op });
+        const startedAt = performance.now();
         let response: Response;
+        let responseStatus: number | undefined;
         let result: unknown;
         try {
             response = await fetch(this.url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.endpoint.token}` },
-                body: JSON.stringify({ ...input, op }),
+                body,
                 signal: this.signal ? AbortSignal.any([this.signal, deadline]) : deadline,
                 redirect: 'error',
             });
+            responseStatus = response.status;
             if (response.status === 401) {
                 await response.body?.cancel();
                 throw new Error('Tasker rejected the device token.');
             }
             result = await response.json();
         } catch (error) {
+            const details = op === 'update' ? updateTransportDetails(error, body, startedAt, responseStatus) : '';
             if (deadline.aborted) {
-                throw new TaskerConnectionError(`Tasker ${op} timed out.`);
+                throw new TaskerConnectionError(`Tasker ${op} timed out.${details}`, { cause: error });
             }
             if (error instanceof TypeError) {
-                throw new TaskerConnectionError(`Could not connect to the Tasker HTTP profile (${op}).`);
+                throw new TaskerConnectionError(`Could not connect to the Tasker HTTP profile (${op}).${details}`, {
+                    cause: error,
+                });
             }
             if (error instanceof SyntaxError) {
                 throw new Error(`Tasker ${op} returned an invalid response.`);
