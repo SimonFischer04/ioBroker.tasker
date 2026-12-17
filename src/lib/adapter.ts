@@ -47,7 +47,7 @@ type Device = {
 const devicePath = (id: string): string => `devices.${id}`;
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 // Some Tasker devices reset an HTTP request sent immediately after their previous response.
-const taskerUpdateRequestPauseMs = 500;
+const taskerRequestPauseMs = 500;
 
 const diagnostics = {
     online: { name: 'Online', type: 'boolean', role: 'indicator.connected' },
@@ -255,8 +255,8 @@ export class Tasker extends utils.Adapter {
         return new TaskerClient(device.endpoint, device.abort.signal);
     }
 
-    private async pauseBeforeTaskerUpdateRequest(device: Device): Promise<void> {
-        await delay(taskerUpdateRequestPauseMs, undefined, { signal: device.abort.signal });
+    private async pauseBeforeTaskerRequest(device: Device): Promise<void> {
+        await delay(taskerRequestPauseMs, undefined, { signal: device.abort.signal });
     }
 
     private validateProtocol(hello: Hello): void {
@@ -433,7 +433,7 @@ export class Tasker extends utils.Adapter {
                         'The active Tasker handler differs from the bundle. Use Handler update if available, or download the XML from the project dialog.',
                     );
                 }
-                await this.pauseBeforeTaskerUpdateRequest(device);
+                await this.pauseBeforeTaskerRequest(device);
                 const path = await this.client(device).saveProject();
                 await this.setOnline(device, true);
                 await this.clearDeviceError(device, hello);
@@ -453,9 +453,30 @@ export class Tasker extends utils.Adapter {
     private async loadTaskChoices(device: Device): Promise<string[]> {
         await this.refresh(device, { force: true, checkTasks: false });
         try {
-            return await this.client(device).listTasks();
+            return await this.readTaskList(device);
         } catch (error) {
             await this.recordDeviceError(device, error, true);
+            throw error;
+        }
+    }
+
+    private async readTaskList(device: Device): Promise<string[]> {
+        await this.pauseBeforeTaskerRequest(device);
+        try {
+            return await this.client(device).listTasks();
+        } catch (error) {
+            if (error instanceof TaskerConnectionError) {
+                let hello: Hello;
+                try {
+                    await this.pauseBeforeTaskerRequest(device);
+                    hello = await this.readHello(device);
+                } catch {
+                    throw error;
+                }
+                await this.recordHello(device, hello);
+                // Preserve the task list error, but the verified bridge is still reachable.
+                throw new Error(error.message, { cause: error });
+            }
             throw error;
         }
     }
@@ -667,7 +688,7 @@ export class Tasker extends utils.Adapter {
                 );
             }
             if (checkTasks && handler.hello.handlerVersion) {
-                await this.client(device).listTasks();
+                await this.readTaskList(device);
             }
             if (!handler.hello.handlerVersion) {
                 throw new Error('No Tasker handler is installed. Choose Handler update on the device card.');
@@ -709,11 +730,11 @@ export class Tasker extends utils.Adapter {
             return { hello };
         }
         try {
-            await this.pauseBeforeTaskerUpdateRequest(device);
+            await this.pauseBeforeTaskerRequest(device);
             try {
                 await this.client(device).install(release);
             } finally {
-                await this.pauseBeforeTaskerUpdateRequest(device);
+                await this.pauseBeforeTaskerRequest(device);
             }
             hello = await this.readHello(device);
             await this.recordHello(device, hello);
@@ -724,7 +745,7 @@ export class Tasker extends utils.Adapter {
         } catch (error) {
             if (error instanceof TaskerConnectionError) {
                 try {
-                    await this.pauseBeforeTaskerUpdateRequest(device);
+                    await this.pauseBeforeTaskerRequest(device);
                     hello = await this.readHello(device);
                 } catch {
                     throw error;

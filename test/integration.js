@@ -49,10 +49,10 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         }
         const { op, manifest, signature, script, task, saveProject } = JSON.parse(Buffer.concat(chunks).toString());
         if (
-            device.resetImmediateUpdateRequests &&
+            device.resetImmediateRequests &&
             lastResponse &&
             performance.now() - lastResponse.at < 200 &&
-            ((lastResponse.op === 'hello' && (op === 'update' || saveProject === true)) ||
+            ((lastResponse.op === 'hello' && (op === 'update' || op === 'listTasks' || saveProject === true)) ||
                 (lastResponse.op === 'update' && op === 'hello'))
         ) {
             request.socket.destroy();
@@ -101,6 +101,9 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                 break;
             case 'listTasks':
                 if (device.tasksOffline) {
+                    if (device.disconnectOnList) {
+                        device.offline = true;
+                    }
                     request.socket.destroy();
                     return;
                 }
@@ -298,7 +301,7 @@ tests.integration(path.join(__dirname, '..'), {
                 phones.push(direct);
                 const previousHandlerVersion = 1;
                 const tablet = await phone(deviceIds[1], 'play', 1, 8, [calendarTask, photoTask]);
-                tablet.resetImmediateUpdateRequests = true;
+                tablet.resetImmediateRequests = true;
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
@@ -519,16 +522,24 @@ tests.integration(path.join(__dirname, '..'), {
                 direct.tasksOffline = true;
                 const failedTaskList = await deviceAction(direct, 'tasks');
                 assert.equal(failedTaskList.type, 'message');
-                assert.match(failedTaskList.message, /Could not connect.*\(listTasks\)/);
+                assert.match(failedTaskList.message, /Could not connect.*\(listTasks\).*before HTTP response headers/);
                 await progress(failedTaskList);
-                assert.equal(await value(direct, 'info.online'), false);
+                assert.equal(await value(direct, 'info.online'), true);
                 const connection = await deviceAction(direct, 'testConnection');
                 assert.equal(connection.type, 'message');
                 assert.match(connection.message, /Tasker ✓/);
                 assert.equal(await value(direct, 'info.online'), true);
                 assert.match(await value(direct, 'info.lastError'), /Could not connect.*\(listTasks\)/);
                 await progress(connection);
+                direct.disconnectOnList = true;
+                const lostConnection = await deviceAction(direct, 'tasks');
+                assert.match(lostConnection.message, /Could not connect.*\((?:listTasks|hello)\)/);
+                await progress(lostConnection);
+                assert.equal(direct.offline, true);
+                assert.equal(await value(direct, 'info.online'), false);
+                direct.disconnectOnList = false;
                 direct.tasksOffline = false;
+                direct.offline = false;
 
                 assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
                 assert.deepEqual(direct.calls, [notificationTask]);

@@ -110,12 +110,7 @@ export function loadRelease(directory: string, variant: ReleaseVariant = 'curren
 
 export class TaskerConnectionError extends Error {}
 
-function updateTransportDetails(
-    error: unknown,
-    body: string,
-    startedAt: number,
-    responseStatus: number | undefined,
-): string {
+function transportDetails(error: unknown, body: string, startedAt: number, responseStatus: number | undefined): string {
     const cause = error instanceof Error ? error.cause : undefined;
     const code = isRecord(cause) ? cause.code : undefined;
     const transportCode =
@@ -164,7 +159,8 @@ export class TaskerClient {
             }
             result = await response.json();
         } catch (error) {
-            const details = op === 'update' ? updateTransportDetails(error, body, startedAt, responseStatus) : '';
+            const details =
+                op === 'update' || op === 'listTasks' ? transportDetails(error, body, startedAt, responseStatus) : '';
             if (deadline.aborted) {
                 throw new TaskerConnectionError(`Tasker ${op} timed out.${details}`, { cause: error });
             }
