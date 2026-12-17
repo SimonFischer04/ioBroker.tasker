@@ -172,7 +172,7 @@ describe('Phone requests', () => {
                 const data = /^expected='([A-Za-z0-9+/=]+)'$/m.exec(command);
                 assert(target && data);
                 const path = `Download/${target[1]}`;
-                assert(command.includes('ln -T -- "$tmp/Tasker.prj.xml" "$target"'));
+                assert(command.includes('ln -T -- "$staged" "$target"'));
                 if (path === competing) {
                     files.set(competing, 'a concurrent download');
                     return 'occupied\n';
@@ -221,11 +221,12 @@ describe('Phone requests', () => {
         }
         const download = mkdtempSync(join(tmpdir(), 'tasker-download-'));
         try {
-            for (const failure of [
-                'base64() { echo partial; return 1; }',
-                'base64() { echo partial; }',
-                'ln() { return 1; }; mv() { return 1; }',
-            ]) {
+            for (const [failure, diagnostic] of [
+                ['mktemp() { return 1; }', /create a folder/],
+                ['base64() { echo partial; return 1; }', /write the project file/],
+                ['base64() { echo partial; }', /verify the saved project file/],
+                ['ln() { return 1; }; mv() { return 1; }', /rename the saved project file/],
+            ] as const) {
                 const context = {
                     handler_mode: 'execute',
                     bridge_request: JSON.stringify({ op: 'status', saveProject: true }),
@@ -240,6 +241,7 @@ describe('Phone requests', () => {
                 runInNewContext(handler, context);
                 assert.equal(Reflect.get(context, 'handler_status'), '403');
                 assert.equal(Reflect.get(context, 'handler_ready'), '1');
+                assert.match(JSON.parse(Reflect.get(context, 'handler_body')).error, diagnostic);
                 assert.deepEqual(readdirSync(download), []);
             }
         } finally {
@@ -265,7 +267,9 @@ describe('Phone requests', () => {
                             writeFileSync(existing, 'concurrent download', { flag: 'wx' });
                         }
                         const localCommand = command.replaceAll('/sdcard/Download', download.replaceAll("'", "'\\''"));
-                        const result = spawnSync('sh', ['-c', `ln() { return 1; }\n${localCommand}`], {
+                        // Android 10 Toybox supports mv -n, but lacks mv -T.
+                        const oldToybox = 'ln() { return 1; }; mv() { [ "$1" = "-n" ] && command mv "$@"; }';
+                        const result = spawnSync('sh', ['-c', `${oldToybox}\n${localCommand}`], {
                             encoding: 'utf8',
                         });
                         assert.ifError(result.error);
