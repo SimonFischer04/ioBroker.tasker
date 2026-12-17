@@ -1,5 +1,6 @@
 import * as utils from '@iobroker/adapter-core';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type {} from './adapter-config';
 import { TaskerDeviceManagement } from './device-management';
 import { getAdapterHelp } from './help';
@@ -45,6 +46,8 @@ type Device = {
 
 const devicePath = (id: string): string => `devices.${id}`;
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+// Some Tasker devices reset an HTTP request sent immediately after their previous response.
+const taskerUpdateRequestPauseMs = 500;
 
 const diagnostics = {
     online: { name: 'Online', type: 'boolean', role: 'indicator.connected' },
@@ -252,6 +255,10 @@ export class Tasker extends utils.Adapter {
         return new TaskerClient(device.endpoint, device.abort.signal);
     }
 
+    private async pauseBeforeTaskerUpdateRequest(device: Device): Promise<void> {
+        await delay(taskerUpdateRequestPauseMs, undefined, { signal: device.abort.signal });
+    }
+
     private validateProtocol(hello: Hello): void {
         if (hello.protocolVersion !== protocolVersion) {
             throw new Error(
@@ -426,6 +433,7 @@ export class Tasker extends utils.Adapter {
                         'The active Tasker handler differs from the bundle. Use Handler update if available, or download the XML from the project dialog.',
                     );
                 }
+                await this.pauseBeforeTaskerUpdateRequest(device);
                 const path = await this.client(device).saveProject();
                 await this.setOnline(device, true);
                 await this.clearDeviceError(device, hello);
@@ -701,7 +709,12 @@ export class Tasker extends utils.Adapter {
             return { hello };
         }
         try {
-            await this.client(device).install(release);
+            await this.pauseBeforeTaskerUpdateRequest(device);
+            try {
+                await this.client(device).install(release);
+            } finally {
+                await this.pauseBeforeTaskerUpdateRequest(device);
+            }
             hello = await this.readHello(device);
             await this.recordHello(device, hello);
             if (hello.handlerVersion !== release.version) {
@@ -711,6 +724,7 @@ export class Tasker extends utils.Adapter {
         } catch (error) {
             if (error instanceof TaskerConnectionError) {
                 try {
+                    await this.pauseBeforeTaskerUpdateRequest(device);
                     hello = await this.readHello(device);
                 } catch {
                     throw error;

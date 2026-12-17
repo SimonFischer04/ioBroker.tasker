@@ -33,6 +33,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         offline: false,
         tasksOffline: false,
     };
+    let lastResponse;
     device.server = createServer(async (request, response) => {
         if (device.offline) {
             request.socket.destroy();
@@ -47,6 +48,16 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
             chunks.push(chunk);
         }
         const { op, manifest, signature, script, task, saveProject } = JSON.parse(Buffer.concat(chunks).toString());
+        if (
+            device.resetImmediateUpdateRequests &&
+            lastResponse &&
+            performance.now() - lastResponse.at < 200 &&
+            ((lastResponse.op === 'hello' && (op === 'update' || saveProject === true)) ||
+                (lastResponse.op === 'update' && op === 'hello'))
+        ) {
+            request.socket.destroy();
+            return;
+        }
         const result = { ok: true };
         const bundled = device.projectVersion === 1 ? legacyRelease : release;
         switch (op) {
@@ -121,6 +132,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                 throw new Error(`Unexpected Tasker operation ${op}`);
         }
         response.setHeader('content-type', 'application/json');
+        lastResponse = { op, at: performance.now() };
         response.end(JSON.stringify(result));
     });
     await new Promise(resolve => device.server.listen(0, '127.0.0.1', resolve));
@@ -286,6 +298,7 @@ tests.integration(path.join(__dirname, '..'), {
                 phones.push(direct);
                 const previousHandlerVersion = 1;
                 const tablet = await phone(deviceIds[1], 'play', 1, 8, [calendarTask, photoTask]);
+                tablet.resetImmediateUpdateRequests = true;
                 phones.push(tablet);
                 for (const [device, name] of [
                     [direct, 'Mi 8'],
