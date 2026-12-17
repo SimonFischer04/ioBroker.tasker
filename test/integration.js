@@ -24,6 +24,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         projectVersion,
         handlerVersion,
         highestHandlerVersion: handlerVersion,
+        helloRequests: 0,
         updates: 0,
         updateAttempts: 0,
         sentProjects: 0,
@@ -50,6 +51,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         const bundled = device.projectVersion === 1 ? legacyRelease : release;
         switch (op) {
             case 'hello':
+                device.helloRequests++;
                 Object.assign(result, {
                     deviceId,
                     projectVersion: device.projectVersion,
@@ -485,17 +487,18 @@ tests.integration(path.join(__dirname, '..'), {
                 tablet.projectVersion = taskerProjectVersion;
 
                 direct.tasksOffline = true;
+                const failedTaskList = await deviceAction(direct, 'tasks');
+                assert.equal(failedTaskList.type, 'message');
+                assert.match(failedTaskList.message, /Could not connect.*\(listTasks\)/);
+                await progress(failedTaskList);
+                assert.equal(await value(direct, 'info.online'), false);
                 const connection = await deviceAction(direct, 'testConnection');
                 assert.equal(connection.type, 'message');
-                assert.match(JSON.stringify(connection.message), /Could not connect.*\(listTasks\)/);
-                assert.equal(await value(direct, 'info.online'), false);
-                assert.match(await value(direct, 'info.lastError'), /Could not connect.*\(listTasks\)/);
-                direct.tasksOffline = false;
-                const reconnected = await deviceAction(direct, 'testConnection');
-                assert.equal(reconnected.type, 'message');
-                assert.match(JSON.stringify(reconnected.message), /Tasker ✓/);
+                assert.match(connection.message, /Tasker ✓/);
                 assert.equal(await value(direct, 'info.online'), true);
-                assert.equal(await value(direct, 'info.lastError'), '');
+                assert.match(await value(direct, 'info.lastError'), /Could not connect.*\(listTasks\)/);
+                await progress(connection);
+                direct.tasksOffline = false;
 
                 assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
                 assert.deepEqual(direct.calls, [notificationTask]);
@@ -621,6 +624,24 @@ tests.integration(path.join(__dirname, '..'), {
                 await progress(rollbackDialog);
                 assert.equal(tablet.updateAttempts, 5);
                 assert.deepEqual(tablet.calls, [calendarTask]);
+
+                tablet.projectVersion = 1;
+                tablet.handlerVersion = 1;
+                tablet.highestHandlerVersion = 1;
+                tablet.interruptUpdate = true;
+                await until(
+                    async () => /Could not connect.*\(update\)/.test(await value(tablet, 'info.lastError')),
+                    'tablet did not report the interrupted handler update',
+                );
+                assert.equal(await value(tablet, 'info.online'), true);
+                assert.equal(tablet.updateAttempts, 6);
+                const helloRequests = tablet.helloRequests;
+                await until(() => tablet.helloRequests > helloRequests, 'tablet was not polled again');
+                // Wait for that poll to finish before checking whether it retried the update.
+                const tabletConnection = await deviceAction(tablet, 'testConnection');
+                assert.match(tabletConnection.message, /Tasker ✓.*Handler 1/);
+                await progress(tabletConnection);
+                assert.equal(tablet.updateAttempts, 6);
 
                 const unassign = await deviceAction(direct, 'tasks');
                 const unassigned = await progress(unassign, {

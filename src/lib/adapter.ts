@@ -387,18 +387,13 @@ export class Tasker extends utils.Adapter {
     async testDevice(id: string): Promise<number> {
         const device = this.getDevice(id);
         return this.enqueue(device, async () => {
-            let hello: Hello | undefined;
             try {
-                hello = await this.readHello(device);
+                const hello = await this.readHello(device);
                 await this.recordHello(device, hello);
-                if (hello.handlerVersion) {
-                    await this.client(device).listTasks();
-                }
                 await this.setOnline(device, device.settings.enabled);
-                await this.clearDeviceError(device, hello);
                 return hello.handlerVersion;
             } catch (error) {
-                await this.recordDeviceError(device, error, Boolean(hello));
+                await this.recordDeviceError(device, error, false);
                 throw error;
             }
         });
@@ -714,7 +709,7 @@ export class Tasker extends utils.Adapter {
                 error: new Error(`Tasker rolled back a handler. ${recovery}`),
             };
         }
-        if (!force && device.online && Date.now() < device.nextHandlerCheck) {
+        if (!force && Date.now() < device.nextHandlerCheck) {
             return { hello };
         }
         device.nextHandlerCheck = Date.now() + 300_000;
@@ -727,19 +722,23 @@ export class Tasker extends utils.Adapter {
             }
             return { hello };
         } catch (error) {
-            if (allowProjectFallback) {
+            if (allowProjectFallback || error instanceof TaskerConnectionError) {
                 try {
                     hello = await this.readHello(device);
                 } catch (recheckError) {
                     throw error instanceof TaskerConnectionError ? error : recheckError;
                 }
                 await this.recordHello(device, hello);
-                if (this.hasBundledProject(hello.handlerVersion)) {
+                if (
+                    hello.handlerVersion === release.version ||
+                    (allowProjectFallback && this.hasBundledProject(hello.handlerVersion))
+                ) {
                     return { hello };
                 }
-            }
-            if (error instanceof TaskerConnectionError) {
-                throw error;
+                if (error instanceof TaskerConnectionError) {
+                    // The authenticated hello succeeded. The transport failure was specific to the update.
+                    return { hello, error: new Error(error.message, { cause: error }) };
+                }
             }
             return { hello, error: error instanceof Error ? error : new Error(errorMessage(error)) };
         }
