@@ -52,7 +52,8 @@ function listTasks(projectVersion) {
 }
 
 function writeBundledProject() {
-    var projectBase64 = '@@TASKER_PROJECT_XML@@';
+    var projectXml = '@@TASKER_PROJECT_XML_TEXT@@';
+    var projectHash = '@@TASKER_PROJECT_SHA256@@';
     // Leave time for Tasker to return the response before the JavaScript action expires.
     var deadline = Date.now() + 6_000;
     function runFileCommand(command) {
@@ -72,8 +73,8 @@ function writeBundledProject() {
             if (file === existing && !/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
                 continue;
             }
-            var contents = runFileCommand(`base64 < '/sdcard/Download/${file}'`);
-            if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
+            var checksum = runFileCommand(`sha256sum < '/sdcard/Download/${file}'`);
+            if (typeof checksum === 'string' && checksum.split(/\s/, 1)[0] === projectHash) {
                 return [200, { ok: true, projectPath: `Download/${file}` }];
             }
         }
@@ -91,9 +92,11 @@ function writeBundledProject() {
                 'tmp=$(mktemp -d "$downloads/.iobroker-tasker.XXXXXXXXXXXX") || exit 1',
                 'trap \'if [ -n "$tmp" ]; then rm -f -- "$tmp/Tasker.prj.xml"; rmdir -- "$tmp"; fi\' EXIT',
                 "trap 'exit 1' HUP INT TERM",
-                `expected='${projectBase64}'`,
-                'echo "$expected" | base64 -d > "$tmp/Tasker.prj.xml" || exit 1',
-                '[ "$(base64 < "$tmp/Tasker.prj.xml" | tr -d \'\r\n\')" = "$expected" ] || exit 1',
+                `xml='${projectXml.replace(/'/g, "'\\''")}'`,
+                `expected='${projectHash}'`,
+                'printf \'%s\' "$xml" > "$tmp/Tasker.prj.xml" || exit 1',
+                'checksum=$(sha256sum < "$tmp/Tasker.prj.xml") || exit 1',
+                '[ "${checksum%% *}" = "$expected" ] || exit 1',
                 'if ln -T -- "$tmp/Tasker.prj.xml" "$target" 2>/dev/null; then',
                 '    echo "$name"',
                 'elif [ -e "$target" ] || [ -L "$target" ]; then',
