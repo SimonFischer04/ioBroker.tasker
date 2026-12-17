@@ -32,6 +32,11 @@ mkdir -p "$(dirname "$TASKER_E2E_LEGACY_PROJECT")"
 git show v0.0.2:admin/Tasker.prj.xml > "$TASKER_E2E_LEGACY_PROJECT"
 if [[ "${TASKER_E2E_PROJECT:-bundled}" == legacy ]]; then
     project_file="$TASKER_E2E_LEGACY_PROJECT"
+    export TASKER_E2E_LEGACY_RELEASE_DIR="$RUNNER_TEMP/tasker-release-v0.0.2"
+    mkdir -p "$TASKER_E2E_LEGACY_RELEASE_DIR"
+    for file in handler-release.json release-public.pem; do
+        git show "v0.0.2:tasker/$file" > "$TASKER_E2E_LEGACY_RELEASE_DIR/$file"
+    done
 fi
 python3 test/android/setup.py "$RUNNER_TEMP/Tasker.apk" "$TASKER_E2E_TOKEN_FILE" "$project_file"
 printf '::add-mask::%s\n' "$(<"$TASKER_E2E_TOKEN_FILE")"

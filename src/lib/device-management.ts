@@ -19,7 +19,7 @@ const downloadLink = (href: string, label: ioBroker.StringOrTranslated): ConfigI
     ({ type: 'staticLink', href, label, target: '_blank', newLine: true }) as unknown as ConfigItemAny;
 const sendProjectLabel = tr('Send to phone', 'Ans Handy senden');
 // Admin allows five seconds for each device action response, including progress updates.
-const projectProgressIntervalMs = 2_000;
+const progressIntervalMs = 2_000;
 
 const projectReasons = {
     update: tr('Import the new project XML in Tasker.', 'Die neue Projekt-XML in Tasker importieren.'),
@@ -260,7 +260,14 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                             'Install the ioBroker handler update on the phone?',
                             'Das ioBroker-Handler-Update auf dem Handy installieren?',
                         ),
-                        handler: (_device, ctx) => this.refresh(ctx, () => this.adapter.retryUpdate(id)),
+                        handler: (_device, ctx) =>
+                            this.refresh(ctx, () =>
+                                this.withProgress(
+                                    ctx,
+                                    tr('Installing handler update', 'Handler-Update wird installiert'),
+                                    () => this.adapter.retryUpdate(id),
+                                ),
+                            ),
                     },
                     ...(this.adapter.canSendProject(id)
                         ? [
@@ -421,27 +428,30 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
     }
 
     private async sendProject(ctx: ActionContext, id: string): Promise<void> {
-        const progress = await ctx.openProgress(tr('Sending Tasker project', 'Tasker-Projekt wird gesendet'), {
-            indeterminate: true,
-        });
-        let path: string;
+        const path = await this.withProgress(ctx, tr('Sending Tasker project', 'Tasker-Projekt wird gesendet'), () =>
+            this.adapter.sendProject(id),
+        );
+        await ctx.showMessage(tr(`Saved on the phone as ${path}.`, `Auf dem Handy unter ${path} gespeichert.`));
+    }
+
+    private async withProgress<T>(
+        ctx: ActionContext,
+        title: ioBroker.StringOrTranslated,
+        action: () => Promise<T>,
+    ): Promise<T> {
+        const progress = await ctx.openProgress(title, { indeterminate: true });
         try {
-            const sending = this.adapter.sendProject(id);
+            const operation = action().then(value => ({ value }));
             for (;;) {
-                const result = await Promise.race([
-                    sending,
-                    delay(projectProgressIntervalMs, undefined, { ref: false }),
-                ]);
+                const result = await Promise.race([operation, delay(progressIntervalMs, undefined, { ref: false })]);
                 if (result !== undefined) {
-                    path = result;
-                    break;
+                    return result.value;
                 }
                 await progress.update({ indeterminate: true });
             }
         } finally {
             await progress.close();
         }
-        await ctx.showMessage(tr(`Saved on the phone as ${path}.`, `Auf dem Handy unter ${path} gespeichert.`));
     }
 
     private async showProjectImport(
@@ -469,6 +479,16 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                             `Tasker.prj.xml (v${taskerProjectVersion}) herunterladen`,
                         ),
                     ),
+                    ...(!canSend && {
+                        sendRequirement: {
+                            type: 'staticText',
+                            newLine: true,
+                            text: tr(
+                                'To send the XML directly, install the compatible handler using Handler update if available.',
+                                'Für den direkten Versand den passenden Handler über „Handler-Update“ installieren, sofern verfügbar.',
+                            ),
+                        },
+                    }),
                     importProject: {
                         type: 'staticText',
                         newLine: true,
