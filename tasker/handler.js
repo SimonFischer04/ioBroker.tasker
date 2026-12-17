@@ -72,6 +72,7 @@ function writeBundledProject() {
     var projectBase64 = encodeBase64('@@TASKER_PROJECT_XML_TEXT@@');
     // Leave time for Tasker to return the response before the JavaScript action expires.
     var deadline = Date.now() + 6_000;
+    var failure = 'Tasker returned no result while saving the project in Downloads.';
     function runFileCommand(command) {
         var seconds = Math.floor((deadline - Date.now()) / 1000);
         if (seconds < 1) {
@@ -100,26 +101,31 @@ function writeBundledProject() {
                 continue;
             }
             // A hard link publishes the complete XML without replacing an existing entry.
-            // On shared storage without links, publish its uniquely named directory instead.
+            // On shared storage without links, rename the verified file inside its reserved directory.
             var command = [
                 "downloads='/sdcard/Download'",
                 `name='${name}'`,
                 'target="$downloads/$name"',
-                'tmp=$(mktemp -d "$downloads/.iobroker-tasker.XXXXXXXXXXXX") || exit 1',
-                'trap \'if [ -n "$tmp" ]; then rm -f -- "$tmp/Tasker.prj.xml"; rmdir -- "$tmp"; fi\' EXIT',
+                'tmp=$(mktemp -d "$downloads/ioBroker Tasker-XXXXXXXXXXXX") || { echo mkdir-failed; exit 0; }',
+                'staged="$tmp/.Tasker.prj.xml"',
+                'trap \'if [ -n "$tmp" ]; then rm -f -- "$staged"; rmdir -- "$tmp"; fi\' EXIT',
                 "trap 'exit 1' HUP INT TERM",
                 `expected='${projectBase64}'`,
-                'echo "$expected" | base64 -d > "$tmp/Tasker.prj.xml" || exit 1',
-                '[ "$(base64 < "$tmp/Tasker.prj.xml" | tr -d \'\r\n\')" = "$expected" ] || exit 1',
-                'if ln -T -- "$tmp/Tasker.prj.xml" "$target" 2>/dev/null; then',
+                'echo "$expected" | base64 -d > "$staged" || { echo write-failed; exit 0; }',
+                '[ "$(base64 < "$staged" | tr -d \'\r\n\')" = "$expected" ] || { echo verify-failed; exit 0; }',
+                'if ln -T -- "$staged" "$target" 2>/dev/null; then',
                 '    echo "$name"',
                 'elif [ -e "$target" ] || [ -L "$target" ]; then',
                 '    echo occupied',
                 'else',
-                '    folder="ioBroker Tasker-${tmp##*.}"',
-                '    if mv -nT -- "$tmp" "$downloads/$folder" && [ ! -e "$tmp" ]; then',
+                '    folder="${tmp##*/}"',
+                '    destination="$tmp/Tasker.prj.xml"',
+                '    if [ ! -e "$destination" ] && [ ! -L "$destination" ] &&',
+                '        mv -n -- "$staged" "$destination" && [ ! -e "$staged" ] && [ -f "$destination" ]; then',
                 '        tmp=',
                 '        echo "$folder/Tasker.prj.xml"',
+                '    else',
+                '        echo publish-failed',
                 '    fi',
                 'fi',
             ].join('\n');
@@ -128,13 +134,23 @@ function writeBundledProject() {
                 return [200, { ok: true, projectPath: `Download/${result}` }];
             }
             if (result !== 'occupied') {
+                var failures = {
+                    'mkdir-failed': 'Tasker could not create a folder in Downloads. Check its file access.',
+                    'write-failed': 'Tasker could not write the project file in Downloads.',
+                    'verify-failed': 'Tasker could not verify the saved project file.',
+                    'publish-failed': 'Tasker could not rename the saved project file in Downloads.',
+                };
+                if (Object.prototype.hasOwnProperty.call(failures, result)) {
+                    failure = failures[result];
+                }
                 break;
             }
         }
     } catch {
         // A storage error must not trigger a rollback of the active handler.
+        failure = 'Tasker could not finish the Downloads operation.';
     }
-    return [403, { ok: false, error: 'Tasker could not save the project in Downloads. Check its file access.' }];
+    return [403, { ok: false, error: failure }];
 }
 
 function handle(request) {
