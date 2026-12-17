@@ -32,7 +32,7 @@ Control Android devices with Tasker over the local network. One ioBroker instanc
 
 The bearer token authorizes commands at the Tasker endpoint. The Device Manager selection controls which task buttons ioBroker exposes.
 
-Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. The device's update dialog provides the XML download and import steps. In Tasker, replace the **ioBroker** project, enable the **ioBroker HTTP** profile, and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
+Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. See [Updates](#updates) for the import steps.
 
 **Send to phone** uses the installed signed handler to save the bundled XML in Android's **Downloads**. It works with project v1 and v2 once the compatible handler has been installed through **Handler update**. Tasker needs file access to Downloads. On storage that does not support hard links, Tasker saves the XML in its own folder under Downloads. ioBroker reports the path so you can select the file when importing the project in Tasker.
 
@@ -75,8 +75,16 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 ## Updates
 
 - **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. After a rollback, the adapter waits for a signed revision newer than the highest revision Tasker has installed.
-- **Project.** The Device Manager compares the installed and bundled project revisions. It shows the reason for a manual reimport and links to the XML. Import it in Tasker and confirm replacing the **ioBroker** project. Run **ioBroker Setup** to restore the saved token if needed.
+- **Project.** The Device Manager compares the installed and bundled project revisions and links to the XML. Follow the project replacement steps below.
 - **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
+
+### Replace the Tasker project
+
+1. Download or send the new XML before removing the old project. Back up any custom contents in the old **ioBroker** project.
+2. In Tasker, long-press the old **ioBroker** project tab and choose **Delete**, then **Delete Contents**. Tasker requires the project name to be free before importing the XML.
+3. Long-press the home tab and choose **Import Project**. Select the new XML. If it is missing from the list, copy it to `Tasker/projects`.
+4. Enable **ioBroker HTTP**, run **ioBroker Setup** and apply the changes. Setup restores the saved device ID and token, so ioBroker can reuse the paired device and its assignments.
+5. In ioBroker, choose **Handler update** if offered, then **Load tasks**.
 
 ## Development
 

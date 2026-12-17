@@ -374,6 +374,8 @@ tests.integration(path.join(__dirname, '..'), {
                     assert.equal(items.download.href, '/adapter/tasker/Tasker.prj.xml');
                     assert.equal(items.download.target, '_blank');
                     assert.match(items.reason.text.en, /Installed project v1/);
+                    assert.match(items.removeProject.text.en, /Delete, then Delete Contents/);
+                    assert.match(items.removeProject.text.de, /Delete, dann Delete Contents/);
                     assert.match(items.importProject.text.en, /Import Project/);
                     assert.match(items.setup.text.de, /ioBroker Setup/);
                     assert.match(items.reload.text.de, /Tasks laden/);
