@@ -109,7 +109,7 @@ Before a release, verify import, pairing, task execution, a signed upgrade and r
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.0.4 (2026-12-17)
 
 - (SimonFischer04) Run existing Tasker tasks by name, create generic task buttons in Device Manager and report transport errors consistently on the device card.
 

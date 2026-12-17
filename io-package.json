@@ -1,138 +1,155 @@
 {
-    "common": {
-        "name": "tasker",
-        "version": "0.0.3",
-        "news": {
-            "0.0.3": {
-                "en": "Use an HTTPS repository URL so CI can publish to npm with trusted publishing.",
-                "de": "HTTPS-Repository-URL, damit CI per Trusted Publishing auf npm veröffentlichen kann.",
-                "ru": "Используйте URL-адрес репозитория HTTPS, чтобы CI могла публиковать в npm с помощью доверенной публикации.",
-                "pt": "Use um URL de repositório HTTPS para que o CI publique no npm com confiança.",
-                "nl": "Gebruik een URL voor de HTTPS-repository zodat ik met Trusted Publishing naar npm kan publiceren.",
-                "fr": "Utilisez une URL de dépôt HTTPS pour que CI publie sur npm avec Trusted Publishing.",
-                "it": "Usa un URL HTTPS in modo che CI possa pubblicare su npm con fiducia.",
-                "es": "Utilice una URL de repositorio HTTPS para que CI publique en npm con confianza.",
-                "pl": "Użyj adresu URL repozytorium HTTPS, aby CI mógł publikować do npm z zaufanym publikowaniem.",
-                "uk": "Використовуйте URL-адресу репозиторію HTTPS, щоб CI міг публікувати в npm з довіреною публікацією.",
-                "zh-cn": "使用 HTTPS 存储库 URL，这样 CI 就可以通过可信发布到 npm。"
-            },
-            "0.0.2": {
-                "en": "Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.",
-                "de": "Lokale Tasker-Steuerung, Verwaltung mehrerer Geräte, signierte Handler- und Projektupdates, direkte APK-Updateprüfung und MCP-Hilfe.",
-                "ru": "Добавьте локальное управление Tasker, управление несколькими устройствами, подписанный обработчик и обновления проектов, прямые проверки обновлений APK и помощь MCP.",
-                "pt": "Adicione controle local do Tasker, gerenciamento de vários dispositivos, gerenciadores assinados, APKs e ajuda do MCP.",
-                "nl": "Voeg lokale Tasker-besturing, beheer van meerdere apparaten, ondertekende handler- en projectupdates, directe APK-updatecontroles en MCP-hulp toe.",
-                "fr": "Ajoutez le contrôle local des Taskers, la gestion multi-appareils, le gestionnaire signé et les mises à jour des projets, l'APK et l'aide MCP.",
-                "it": "Aggiunga il controllo Tasker locale, la gestione multidispositivo, i gestori firmati e i progetti, APK e aiuto MCP.",
-                "es": "Añada el control local de Tasker, la gestión multidispositivo, las actualizaciones firmadas de gestores y proyectos, las comprobaciones directas de APK y la ayuda de MCP.",
-                "pl": "Dodaj lokalne sterowanie Tasker, zarządzanie wieloma urządzeniami, podpisane aktualizacje obsługi i projektów, bezpośrednie sprawdzanie aktualizacji APK i pomoc MCP.",
-                "uk": "Додайте локальний контроль Tasker, управління кількома пристроями, підписані обробники та оновлення проектів, прямі перевірки оновлень APK та довідку MCP.",
-                "zh-cn": "添加本地 Tasker 控件、多设备管理、已签名的处理程序和项目更新、直接 APK 更新检查和 MCP 帮助。"
-            },
-            "0.0.1": {
-                "en": "initial release",
-                "de": "Erstveröffentlichung",
-                "ru": "Начальная версия",
-                "pt": "lançamento inicial",
-                "nl": "Eerste uitgave",
-                "fr": "Première version",
-                "it": "Versione iniziale",
-                "es": "Versión inicial",
-                "pl": "Pierwsze wydanie",
-                "uk": "Початкова версія",
-                "zh-cn": "首次出版"
-            }
-        },
-        "titleLang": {
-            "en": "Tasker",
-            "de": "Tasker",
-            "ru": "Tasker",
-            "pt": "Tasker",
-            "nl": "Tasker",
-            "fr": "Tasker",
-            "it": "Tasker",
-            "es": "Tasker",
-            "pl": "Tasker",
-            "uk": "Tasker",
-            "zh-cn": "Tasker"
-        },
-        "desc": {
-            "en": "Manage Android devices with Tasker over local HTTP",
-            "de": "Android-Geräte über Tasker und lokales HTTP verwalten",
-            "ru": "Управление устройствами Android через Tasker по локальному HTTP",
-            "pt": "Gerenciar dispositivos Android com Tasker via HTTP local",
-            "nl": "Android-apparaten beheren met Tasker via lokaal HTTP",
-            "fr": "Gérer les appareils Android avec Tasker via HTTP local",
-            "it": "Gestire dispositivi Android con Tasker tramite HTTP locale",
-            "es": "Gestionar dispositivos Android con Tasker mediante HTTP local",
-            "pl": "Zarządzanie urządzeniami z Androidem przez Tasker i lokalne HTTP",
-            "uk": "Керування пристроями Android через Tasker і локальний HTTP",
-            "zh-cn": "通过本地 HTTP 使用 Tasker 管理 Android 设备"
-        },
-        "authors": ["SimonFischer04 <simi.fischa@gmail.com>"],
-        "keywords": ["tasker"],
-        "licenseInformation": {
-            "type": "free",
-            "license": "MIT"
-        },
-        "platform": "Javascript/Node.js",
-        "icon": "tasker.png",
-        "enabled": true,
-        "extIcon": "https://raw.githubusercontent.com/SimonFischer04/ioBroker.tasker/main/admin/tasker.png",
-        "readme": "https://github.com/SimonFischer04/ioBroker.tasker/blob/main/README.md",
-        "loglevel": "info",
-        "tier": 3,
-        "mode": "daemon",
-        "type": "iot-systems",
-        "compact": true,
-        "nogit": true,
-        "connectionType": "local",
-        "dataSource": "poll",
-        "adminUI": {
-            "config": "json"
-        },
-        "dependencies": [
-            {
-                "js-controller": ">=6.0.11"
-            }
-        ],
-        "globalDependencies": [
-            {
-                "admin": ">=7.8.20"
-            }
-        ],
-        "supportedMessages": {
-            "deviceManager": true,
-            "help": true
-        },
-        "messagebox": true
+  "common": {
+    "name": "tasker",
+    "version": "0.0.4",
+    "news": {
+      "0.0.4": {
+        "en": "Run existing Tasker tasks by name, create generic task buttons in Device Manager and report transport errors consistently on the device card.",
+        "de": "Führt Tasker-Aufgaben mit Namen aus, erstellt generische Buttons im Gerätemanager und meldet Transportfehler regelmäßig auf der Karte.",
+        "ru": "Запускайте существующие задачи Tasker по имени, создавайте стандартные кнопки задач в диспетчере устройств и последовательно сообщайте об ошибках транспорта на карте устройства.",
+        "pt": "Execute tarefas do Tasker por nome, crie botões genéricos no Device Manager e relate erros de transporte de forma consistente no cartão.",
+        "nl": "Voer bestaande Tasker-taken op naam uit, maak algemene taakknoppen in Apparaatbeheer en rapporteer transportfouten op consistente wijze op de apparaatkaart.",
+        "fr": "Exécutez les tâches Tasker par leur nom, créez des boutons de tâches génériques dans Device Manager et signalez régulièrement les erreurs de transport.",
+        "it": "Esegue i task Tasker esistenti per nome, crea pulsanti generici in Device Manager e segnala errori di trasporto sulla scheda.",
+        "es": "Ejecute las tareas de Tasker existentes por su nombre, cree botones de tareas genéricos en Device Manager e informe de los errores de transporte en la tarjeta",
+        "pl": "Uruchom istniejące zadania Taskera według nazwy, utwórz ogólne przyciski zadań w Menedżerze urządzeń i spójnie zgłaszaj błędy transportu na karcie urządzenia.",
+        "uk": "Запускайте існуючі завдання Tasker за назвою, створюйте загальні кнопки завдань у диспетчері пристроїв та послідовно повідомляйте про помилки транспортування на карті пристрою.",
+        "zh-cn": "按名称运行现有的 Tasker 任务，在设备管理器中创建通用任务按钮，并在设备卡上持续报告传输错误。"
+      },
+      "0.0.3": {
+        "en": "Use an HTTPS repository URL so CI can publish to npm with trusted publishing.",
+        "de": "HTTPS-Repository-URL, damit CI per Trusted Publishing auf npm veröffentlichen kann.",
+        "ru": "Используйте URL-адрес репозитория HTTPS, чтобы CI могла публиковать в npm с помощью доверенной публикации.",
+        "pt": "Use um URL de repositório HTTPS para que o CI publique no npm com confiança.",
+        "nl": "Gebruik een URL voor de HTTPS-repository zodat ik met Trusted Publishing naar npm kan publiceren.",
+        "fr": "Utilisez une URL de dépôt HTTPS pour que CI publie sur npm avec Trusted Publishing.",
+        "it": "Usa un URL HTTPS in modo che CI possa pubblicare su npm con fiducia.",
+        "es": "Utilice una URL de repositorio HTTPS para que CI publique en npm con confianza.",
+        "pl": "Użyj adresu URL repozytorium HTTPS, aby CI mógł publikować do npm z zaufanym publikowaniem.",
+        "uk": "Використовуйте URL-адресу репозиторію HTTPS, щоб CI міг публікувати в npm з довіреною публікацією.",
+        "zh-cn": "使用 HTTPS 存储库 URL，这样 CI 就可以通过可信发布到 npm。"
+      },
+      "0.0.2": {
+        "en": "Add local Tasker control, multi-device management, signed handler and project updates, direct APK update checks and MCP help.",
+        "de": "Lokale Tasker-Steuerung, Verwaltung mehrerer Geräte, signierte Handler- und Projektupdates, direkte APK-Updateprüfung und MCP-Hilfe.",
+        "ru": "Добавьте локальное управление Tasker, управление несколькими устройствами, подписанный обработчик и обновления проектов, прямые проверки обновлений APK и помощь MCP.",
+        "pt": "Adicione controle local do Tasker, gerenciamento de vários dispositivos, gerenciadores assinados, APKs e ajuda do MCP.",
+        "nl": "Voeg lokale Tasker-besturing, beheer van meerdere apparaten, ondertekende handler- en projectupdates, directe APK-updatecontroles en MCP-hulp toe.",
+        "fr": "Ajoutez le contrôle local des Taskers, la gestion multi-appareils, le gestionnaire signé et les mises à jour des projets, l'APK et l'aide MCP.",
+        "it": "Aggiunga il controllo Tasker locale, la gestione multidispositivo, i gestori firmati e i progetti, APK e aiuto MCP.",
+        "es": "Añada el control local de Tasker, la gestión multidispositivo, las actualizaciones firmadas de gestores y proyectos, las comprobaciones directas de APK y la ayuda de MCP.",
+        "pl": "Dodaj lokalne sterowanie Tasker, zarządzanie wieloma urządzeniami, podpisane aktualizacje obsługi i projektów, bezpośrednie sprawdzanie aktualizacji APK i pomoc MCP.",
+        "uk": "Додайте локальний контроль Tasker, управління кількома пристроями, підписані обробники та оновлення проектів, прямі перевірки оновлень APK та довідку MCP.",
+        "zh-cn": "添加本地 Tasker 控件、多设备管理、已签名的处理程序和项目更新、直接 APK 更新检查和 MCP 帮助。"
+      },
+      "0.0.1": {
+        "en": "initial release",
+        "de": "Erstveröffentlichung",
+        "ru": "Начальная версия",
+        "pt": "lançamento inicial",
+        "nl": "Eerste uitgave",
+        "fr": "Première version",
+        "it": "Versione iniziale",
+        "es": "Versión inicial",
+        "pl": "Pierwsze wydanie",
+        "uk": "Початкова версія",
+        "zh-cn": "首次出版"
+      }
     },
-    "native": {
-        "pollInterval": 30
+    "titleLang": {
+      "en": "Tasker",
+      "de": "Tasker",
+      "ru": "Tasker",
+      "pt": "Tasker",
+      "nl": "Tasker",
+      "fr": "Tasker",
+      "it": "Tasker",
+      "es": "Tasker",
+      "pl": "Tasker",
+      "uk": "Tasker",
+      "zh-cn": "Tasker"
     },
-    "objects": [],
-    "instanceObjects": [
-        {
-            "_id": "info",
-            "type": "channel",
-            "common": {
-                "name": "Information"
-            },
-            "native": {}
-        },
-        {
-            "_id": "info.connection",
-            "type": "state",
-            "common": {
-                "role": "indicator.connected",
-                "name": "Device or service connected",
-                "type": "boolean",
-                "read": true,
-                "write": false,
-                "def": false,
-                "desc": "True when at least one enabled Tasker device is reachable."
-            },
-            "native": {}
-        }
-    ]
+    "desc": {
+      "en": "Manage Android devices with Tasker over local HTTP",
+      "de": "Android-Geräte über Tasker und lokales HTTP verwalten",
+      "ru": "Управление устройствами Android через Tasker по локальному HTTP",
+      "pt": "Gerenciar dispositivos Android com Tasker via HTTP local",
+      "nl": "Android-apparaten beheren met Tasker via lokaal HTTP",
+      "fr": "Gérer les appareils Android avec Tasker via HTTP local",
+      "it": "Gestire dispositivi Android con Tasker tramite HTTP locale",
+      "es": "Gestionar dispositivos Android con Tasker mediante HTTP local",
+      "pl": "Zarządzanie urządzeniami z Androidem przez Tasker i lokalne HTTP",
+      "uk": "Керування пристроями Android через Tasker і локальний HTTP",
+      "zh-cn": "通过本地 HTTP 使用 Tasker 管理 Android 设备"
+    },
+    "authors": [
+      "SimonFischer04 <simi.fischa@gmail.com>"
+    ],
+    "keywords": [
+      "tasker"
+    ],
+    "licenseInformation": {
+      "type": "free",
+      "license": "MIT"
+    },
+    "platform": "Javascript/Node.js",
+    "icon": "tasker.png",
+    "enabled": true,
+    "extIcon": "https://raw.githubusercontent.com/SimonFischer04/ioBroker.tasker/main/admin/tasker.png",
+    "readme": "https://github.com/SimonFischer04/ioBroker.tasker/blob/main/README.md",
+    "loglevel": "info",
+    "tier": 3,
+    "mode": "daemon",
+    "type": "iot-systems",
+    "compact": true,
+    "nogit": true,
+    "connectionType": "local",
+    "dataSource": "poll",
+    "adminUI": {
+      "config": "json"
+    },
+    "dependencies": [
+      {
+        "js-controller": ">=6.0.11"
+      }
+    ],
+    "globalDependencies": [
+      {
+        "admin": ">=7.8.20"
+      }
+    ],
+    "supportedMessages": {
+      "deviceManager": true,
+      "help": true
+    },
+    "messagebox": true
+  },
+  "native": {
+    "pollInterval": 30
+  },
+  "objects": [],
+  "instanceObjects": [
+    {
+      "_id": "info",
+      "type": "channel",
+      "common": {
+        "name": "Information"
+      },
+      "native": {}
+    },
+    {
+      "_id": "info.connection",
+      "type": "state",
+      "common": {
+        "role": "indicator.connected",
+        "name": "Device or service connected",
+        "type": "boolean",
+        "read": true,
+        "write": false,
+        "def": false,
+        "desc": "True when at least one enabled Tasker device is reachable."
+      },
+      "native": {}
+    }
+  ]
 }
