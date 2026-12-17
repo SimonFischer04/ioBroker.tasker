@@ -203,7 +203,6 @@ function renderHandler(source, readProject, legacy = false) {
             // Releases before the XML was embedded as text used base64 inside the signed script.
             .replace("'@@TASKER_PROJECT_XML@@'", () => JSON.stringify(Buffer.from(xml).toString('base64')))
             .replace("'@@TASKER_PROJECT_XML_TEXT@@'", () => JSON.stringify(xml))
-            .replace("'@@TASKER_PROJECT_SHA256@@'", JSON.stringify(createHash('sha256').update(xml).digest('hex')))
             .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy))),
     );
 }

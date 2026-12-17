@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,13 +13,10 @@ import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
 const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
 const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml'), 'utf8');
-const sha256 = (contents: string): string => createHash('sha256').update(contents).digest('hex');
-const projectHash = sha256(projectXml);
 const handlerTemplate = readFileSync(join(directory, 'handler.js'), 'utf8');
 const handlerFor = (legacy: boolean): string =>
     handlerTemplate
         .replace("'@@TASKER_PROJECT_XML_TEXT@@'", () => JSON.stringify(projectXml))
-        .replace("'@@TASKER_PROJECT_SHA256@@'", JSON.stringify(projectHash))
         .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy)));
 const handler = handlerFor(false);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
@@ -148,6 +144,15 @@ describe('Phone requests', () => {
         }
     });
 
+    it('encodes UTF-8 project text for the Tasker shell', () => {
+        for (const xml of ["<name>Grüße 📷 &amp; 'Task'</name>\n", 'ab', 'a', '']) {
+            const encoded = runInNewContext(`${handler}\nencodeBase64(${JSON.stringify(xml)});`, {
+                handler_mode: 'selfTest',
+            });
+            assert.equal(encoded, Buffer.from(xml).toString('base64'));
+        }
+    });
+
     it('saves only the signed project and preserves different files in Downloads', () => {
         const existing = 'Download/tasker.prj.xml';
         const competing = 'Download/Tasker (1).prj.xml';
@@ -159,14 +164,13 @@ describe('Phone requests', () => {
             listFiles: () => [...files.keys()].map(path => `/sdcard/${path}`).join('\n'),
             shell: (command: string, root: boolean) => {
                 assert.equal(root, false);
-                const read = /^sha256sum < '\/sdcard\/(Download\/[^']+)'$/.exec(command);
+                const read = /^base64 < '\/sdcard\/(Download\/[^']+)'$/.exec(command);
                 if (read) {
-                    return `${sha256(files.get(read[1])!)}  -\n`;
+                    return Buffer.from(files.get(read[1])!).toString('base64');
                 }
                 const target = /^name='([^']+)'$/m.exec(command);
-                assert(target);
-                assert(command.includes(`xml='${projectXml.replace(/'/g, "'\\''")}'`));
-                assert(command.includes(`expected='${projectHash}'`));
+                const data = /^expected='([A-Za-z0-9+/=]+)'$/m.exec(command);
+                assert(target && data);
                 const path = `Download/${target[1]}`;
                 assert(command.includes('ln -T -- "$tmp/Tasker.prj.xml" "$target"'));
                 if (path === competing) {
@@ -174,7 +178,7 @@ describe('Phone requests', () => {
                     return 'occupied\n';
                 }
                 assert(!files.has(path));
-                files.set(path, projectXml);
+                files.set(path, Buffer.from(data[1], 'base64').toString('utf8'));
                 return `${target[1]}\n`;
             },
         };
@@ -211,15 +215,15 @@ describe('Phone requests', () => {
         assert.equal(Reflect.get(context, 'handler_ready'), '1');
     });
 
-    it('cleans up staged downloads after writing, verification, or publishing fails', function () {
+    it('cleans up staged downloads after decoding or publishing fails', function () {
         if (process.platform === 'win32') {
             this.skip();
         }
         const download = mkdtempSync(join(tmpdir(), 'tasker-download-'));
         try {
             for (const failure of [
-                'printf() { echo partial; return 1; }',
-                'printf() { echo partial; }',
+                'base64() { echo partial; return 1; }',
+                'base64() { echo partial; }',
                 'ln() { return 1; }; mv() { return 1; }',
             ]) {
                 const context = {

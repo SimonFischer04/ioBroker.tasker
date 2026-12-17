@@ -51,9 +51,25 @@ function listTasks(projectVersion) {
     );
 }
 
+function encodeBase64(text) {
+    var bytes = encodeURIComponent(text).replace(/%([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var encoded = '';
+    for (var index = 0; index < bytes.length; index += 3) {
+        var first = bytes.charCodeAt(index);
+        var second = bytes.charCodeAt(index + 1);
+        var third = bytes.charCodeAt(index + 2);
+        encoded += alphabet[first >> 2];
+        encoded += alphabet[((first & 3) << 4) | (second >> 4)];
+        encoded += index + 1 < bytes.length ? alphabet[((second & 15) << 2) | (third >> 6)] : '=';
+        encoded += index + 2 < bytes.length ? alphabet[third & 63] : '=';
+    }
+    return encoded;
+}
+
 function writeBundledProject() {
-    var projectXml = '@@TASKER_PROJECT_XML_TEXT@@';
-    var projectHash = '@@TASKER_PROJECT_SHA256@@';
+    // Keep the signed package compact while passing only a single line of data to Tasker's shell.
+    var projectBase64 = encodeBase64('@@TASKER_PROJECT_XML_TEXT@@');
     // Leave time for Tasker to return the response before the JavaScript action expires.
     var deadline = Date.now() + 6_000;
     function runFileCommand(command) {
@@ -73,8 +89,8 @@ function writeBundledProject() {
             if (file === existing && !/^Tasker(?: \([1-9]\d*\))?\.prj\.xml$/i.test(existing)) {
                 continue;
             }
-            var checksum = runFileCommand(`sha256sum < '/sdcard/Download/${file}'`);
-            if (typeof checksum === 'string' && checksum.split(/\s/, 1)[0] === projectHash) {
+            var contents = runFileCommand(`base64 < '/sdcard/Download/${file}'`);
+            if (typeof contents === 'string' && contents.replace(/\s/g, '') === projectBase64) {
                 return [200, { ok: true, projectPath: `Download/${file}` }];
             }
         }
@@ -92,11 +108,9 @@ function writeBundledProject() {
                 'tmp=$(mktemp -d "$downloads/.iobroker-tasker.XXXXXXXXXXXX") || exit 1',
                 'trap \'if [ -n "$tmp" ]; then rm -f -- "$tmp/Tasker.prj.xml"; rmdir -- "$tmp"; fi\' EXIT',
                 "trap 'exit 1' HUP INT TERM",
-                `xml='${projectXml.replace(/'/g, "'\\''")}'`,
-                `expected='${projectHash}'`,
-                'printf \'%s\' "$xml" > "$tmp/Tasker.prj.xml" || exit 1',
-                'checksum=$(sha256sum < "$tmp/Tasker.prj.xml") || exit 1',
-                '[ "${checksum%% *}" = "$expected" ] || exit 1',
+                `expected='${projectBase64}'`,
+                'echo "$expected" | base64 -d > "$tmp/Tasker.prj.xml" || exit 1',
+                '[ "$(base64 < "$tmp/Tasker.prj.xml" | tr -d \'\r\n\')" = "$expected" ] || exit 1',
                 'if ln -T -- "$tmp/Tasker.prj.xml" "$target" 2>/dev/null; then',
                 '    echo "$name"',
                 'elif [ -e "$target" ] || [ -L "$target" ]; then',
