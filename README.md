@@ -26,14 +26,15 @@ Control Android devices with Tasker over the local network. One ioBroker instanc
 
 1. Download `Tasker.prj.xml` in the Tasker instance settings or use [the bundled file](admin/Tasker.prj.xml). In Tasker, long-press a project tab and import the file. Enable the **ioBroker HTTP** profile.
 2. Run **ioBroker Setup**. It copies the bearer token to the clipboard. The token can also be found in Tasker's `%IoBrokerToken` global.
-3. Choose **Add Tasker device** under the **Devices** tab or in the Device Manager. Enter the phone's address, port and token. The adapter installs the signed handler automatically.
-4. On the device card, choose **Load tasks** to create buttons for selected Tasker tasks. Use `control.runTask` or `sendTo` to run any existing Tasker task by name.
+3. Choose **Add Tasker device** under the **Devices** tab or in the Device Manager. Enter the phone's address, port and token.
+4. On the device card, choose **Handler update** and confirm to install the signed handler. Use this same action for future handler updates.
+5. Choose **Load tasks** to create buttons for selected Tasker tasks. Use `control.runTask` or `sendTo` to run any existing Tasker task by name.
 
 The bearer token authorizes commands at the Tasker endpoint. The Device Manager selection controls which task buttons ioBroker exposes.
 
 Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. The device's update dialog provides the XML download and import steps. In Tasker, replace the **ioBroker** project, enable the **ioBroker HTTP** profile, and run **ioBroker Setup**. Setup restores the device ID and token, so the existing ioBroker device and its assignments can be reused.
 
-**Send to phone** saves the bundled XML in Android's **Downloads** through a signed handler update. It works with project v1 and v2. Tasker needs file access to Downloads. On storage that does not support hard links, Tasker saves the XML in its own folder under Downloads. ioBroker reports the path so you can select the file when importing the project in Tasker.
+**Send to phone** uses the installed signed handler to save the bundled XML in Android's **Downloads**. It works with project v1 and v2 once the compatible handler has been installed through **Handler update**. Tasker needs file access to Downloads. On storage that does not support hard links, Tasker saves the XML in its own folder under Downloads. ioBroker reports the path so you can select the file when importing the project in Tasker.
 
 ## Data points
 

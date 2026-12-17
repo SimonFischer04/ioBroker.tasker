@@ -70,10 +70,12 @@ tests.integration(root, {
                     /rejected.*token/,
                 );
                 await assert.rejects(client.install({ ...release, signature: 'YQ==' }), /HTTP 422/);
+                let initialHandlerVersion = 0;
                 if (legacyProject) {
                     await assert.rejects(client.install(loadRelease(bundleDirectory)), /HTTP 422/);
                     const releasedHandler = loadRelease(process.env.TASKER_E2E_LEGACY_RELEASE_DIR);
                     await client.install(releasedHandler);
+                    initialHandlerVersion = releasedHandler.version;
                     assert.equal((await client.hello()).handlerVersion, releasedHandler.version);
                 }
 
@@ -96,6 +98,16 @@ tests.integration(root, {
                 const fullId = name => `tasker.0.devices.${hello.deviceId}.${name}`;
                 const state = name => harness.states.getStateAsync(fullId(name));
                 const progress = (dialog, data) => send('dm:actionProgress', { origin: dialog.origin, data });
+                const finishProgress = async opening => {
+                    let reply = await opening;
+                    assert.equal(reply.type, 'progress');
+                    assert.equal(reply.progress.open, true);
+                    do {
+                        reply = await progress(reply);
+                        assert.equal(reply.type, 'progress');
+                    } while (reply.progress.open !== false);
+                    return progress(reply);
+                };
                 assert.equal((await send('dm:instanceInfo')).apiVersion, 'v3');
                 const pair = await send('dm:instanceAction', { actionId: 'newDevice' });
                 assert.equal(pair.type, 'form');
@@ -103,6 +115,16 @@ tests.integration(root, {
                 assert.equal(pairing.type, 'result', pairing.message);
                 assert.equal(pairing.result?.refresh, true, 'Tasker did not pair');
                 assert.equal((await send('dm:loadDevices')).total, 1);
+                await until(
+                    async () => (await state('info.updateAvailable'))?.val === true,
+                    'adapter did not report the available handler',
+                );
+                assert.equal((await client.hello()).handlerVersion, initialHandlerVersion);
+                const update = await finishProgress(
+                    send('dm:deviceAction', { deviceId: hello.deviceId, actionId: 'update' }),
+                );
+                assert.equal(update.type, 'result', update.message);
+                assert.equal(update.result.refresh, 'devices');
                 await until(
                     async () => (await state('info.handlerVersion'))?.val === String(release.version),
                     'Tasker did not activate its compatible signed handler',
@@ -120,14 +142,7 @@ tests.integration(root, {
                 });
                 assert.equal(project.type, 'form');
                 assert.equal(project.form.buttons[0].label.en, 'Send to phone');
-                let transfer = await progress(project, {});
-                assert.equal(transfer.type, 'progress');
-                assert.equal(transfer.progress.open, true);
-                do {
-                    transfer = await progress(transfer);
-                    assert.equal(transfer.type, 'progress');
-                } while (transfer.progress.open !== false);
-                const sent = await progress(transfer);
+                const sent = await finishProgress(progress(project, {}));
                 assert.equal(sent.type, 'message');
                 assert.equal(typeof sent.message, 'object', String(sent.message));
                 const sentPath = /as (Download\/(?:ioBroker Tasker-[a-zA-Z0-9]{12}\/)?Tasker\.prj\.xml)\.$/.exec(
