@@ -489,28 +489,36 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                             ),
                         },
                     }),
+                    removeProject: {
+                        type: 'staticText',
+                        newLine: true,
+                        text: tr(
+                            '1. Download or send the new XML first. Back up any custom contents in the old ioBroker project. In Tasker, long-press its ioBroker tab and choose Delete, then Delete Contents.',
+                            '1. Die neue XML zuerst herunterladen oder ans Handy senden. Eigene Inhalte im alten ioBroker-Projekt vorher sichern. In Tasker den alten ioBroker-Reiter lange drücken und Delete, dann Delete Contents wählen.',
+                        ),
+                    },
                     importProject: {
                         type: 'staticText',
                         newLine: true,
                         text: tr(
-                            '1. In Tasker, long-press a project tab and choose Import Project. Select the XML and replace the ioBroker project. If the file is missing from the list, move it to Tasker/projects.',
-                            '1. In Tasker einen Projektreiter lange drücken und Import Project wählen. Die XML auswählen und das ioBroker-Projekt ersetzen. Falls die Datei in der Liste fehlt, nach Tasker/projects verschieben.',
+                            '2. Long-press the home tab in Tasker and choose Import Project. Select the new XML. If it is missing from the list, copy it to Tasker/projects.',
+                            '2. In Tasker den Haus-Reiter lange drücken und Import Project wählen. Die neue XML auswählen. Falls sie in der Liste fehlt, nach Tasker/projects kopieren.',
                         ),
                     },
                     setup: {
                         type: 'staticText',
                         newLine: true,
                         text: tr(
-                            '2. Enable the ioBroker HTTP profile and run ioBroker Setup.',
-                            '2. Das Profil ioBroker HTTP aktivieren und ioBroker Setup ausführen.',
+                            '3. Enable the ioBroker HTTP profile, run ioBroker Setup and apply the changes.',
+                            '3. Das Profil ioBroker HTTP aktivieren, ioBroker Setup ausführen und die Änderungen übernehmen.',
                         ),
                     },
                     reload: {
                         type: 'staticText',
                         newLine: true,
                         text: tr(
-                            '3. Return to this device in ioBroker and choose Load tasks.',
-                            '3. In ioBroker zu diesem Gerät zurückkehren und Tasks laden wählen.',
+                            '4. In ioBroker, install the handler update if offered, then choose Load tasks.',
+                            '4. In ioBroker das Handler-Update installieren, sofern angeboten, und anschließend Tasks laden wählen.',
                         ),
                     },
                 },
