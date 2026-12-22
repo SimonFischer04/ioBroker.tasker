@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import project from '../tasker/project.json';
-import { hasNewerTaskerApp, parseDirectReleases } from './lib/app-updates';
+import { hasNewerTaskerApp, parseReleases } from './lib/app-updates';
 import { getAdapterHelp } from './lib/help';
 import { needsProjectReimport, projectNotice, taskerProjectVersion } from './lib/project';
 import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
@@ -368,14 +368,28 @@ describe('Tasker releases', () => {
         assert.equal(projectNotice({ ...previous, protocolVersion: 2 }, release), 'adapter');
     });
 
+    it('keeps Play Store releases separate and links to Google Play', () => {
+        const html = `
+            <a href="/releases/direct/Tasker.9.0.apk">Direct</a>
+            <a href="/releases/playstore/Tasker.6.8.1.apk">Stable</a>
+            <a href="Tasker.6.9-beta.apk">Beta</a>`;
+        assert.deepEqual(parseReleases(html, 'play'), {
+            version: '6.8.1',
+            url: 'https://play.google.com/store/apps/details?id=net.dinglisch.android.taskerm',
+        });
+    });
+
     it('picks the newest stable APK from the official archive only', () => {
         assert.deepEqual(
-            parseDirectReleases(`
+            parseReleases(
+                `
             <a href="Tasker.6.10.2.apk">Stable</a>
             <a href="Tasker.6.9.99.apk">Older</a>
             <a href="Tasker.6.11.0-rc.apk">Release candidate</a>
             <a href="https://example.test/Tasker.99.0.0.apk">Unrelated site</a>
-        `),
+        `,
+                'direct',
+            ),
             {
                 version: '6.10.2',
                 url: 'https://tasker.joaoapps.com/releases/direct/Tasker.6.10.2.apk',

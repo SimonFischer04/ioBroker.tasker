@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type {} from './adapter-config';
 import { TaskerDeviceManagement } from './device-management';
 import { getAdapterHelp } from './help';
-import { fetchDirectRelease, hasNewerTaskerApp, type TaskerAppRelease } from './app-updates';
+import { fetchRelease, type Edition, hasNewerTaskerApp, type TaskerAppRelease } from './app-updates';
 import {
     minProjectVersionForTasks,
     needsProjectReimport,
@@ -62,9 +62,10 @@ const diagnostics = {
     projectReimportRequired: { name: 'Tasker project reimport required', type: 'boolean', role: 'indicator' },
     projectNotice: { name: 'Tasker project update reason', type: 'string', role: 'text' },
     taskerVersion: { name: 'Installed Tasker app version', type: 'string', role: 'text' },
-    taskerLatestVersion: { name: 'Latest stable Tasker direct version', type: 'string', role: 'text' },
+    taskerVersionType: { name: 'Tasker version type', type: 'string', role: 'text' },
+    taskerLatestVersion: { name: 'Latest stable Tasker version', type: 'string', role: 'text' },
     taskerUpdateAvailable: { name: 'Tasker app update available', type: 'boolean', role: 'indicator' },
-    taskerDownloadUrl: { name: 'Official Tasker APK download', type: 'string', role: 'text.url' },
+    taskerDownloadUrl: { name: 'Official Tasker update link', type: 'string', role: 'text.url' },
 } satisfies Record<string, Pick<ioBroker.StateCommon, 'name' | 'type' | 'role'>>;
 
 export class Tasker extends utils.Adapter {
@@ -75,9 +76,9 @@ export class Tasker extends utils.Adapter {
     private initialized = false;
     private timer?: ReturnType<Tasker['setInterval']>;
     private readonly releases: Partial<Record<ReleaseVariant, Release>> = {};
-    private appRelease?: TaskerAppRelease;
-    private appCheck?: Promise<TaskerAppRelease>;
-    private nextAppCheck = 0;
+    private readonly appReleases: Partial<Record<Edition, TaskerAppRelease>> = {};
+    private readonly appChecks: Partial<Record<Edition, Promise<TaskerAppRelease>>> = {};
+    private readonly nextAppCheck = { direct: 0, play: 0 };
     private connectionWrite: Promise<unknown> = Promise.resolve();
 
     constructor(options: Partial<utils.AdapterOptions> = {}) {
@@ -144,7 +145,7 @@ export class Tasker extends utils.Adapter {
     }
 
     get latestTaskerAppRelease(): TaskerAppRelease | undefined {
-        return this.appRelease;
+        return this.appReleases.direct;
     }
 
     get managedDevices(): { id: string; settings: DeviceSettings; address: string; app?: TaskerApp }[] {
@@ -585,13 +586,15 @@ export class Tasker extends utils.Adapter {
         ]);
         device.app = hello.taskerApp;
         await this.writeAppStates(device);
+        const edition = device.app?.edition;
         if (
-            device.app?.edition === 'direct' &&
-            Date.now() >= this.nextAppCheck &&
-            !this.appCheck &&
+            edition &&
+            edition !== 'unknown' &&
+            Date.now() >= this.nextAppCheck[edition] &&
+            !this.appChecks[edition] &&
             !this.abort.signal.aborted
         ) {
-            void this.checkTaskerAppUpdates().catch(error =>
+            void this.checkTaskerAppUpdates(edition).catch(error =>
                 this.log.debug(`Tasker update check: ${errorMessage(error)}`),
             );
         }
@@ -599,9 +602,14 @@ export class Tasker extends utils.Adapter {
 
     private async writeAppStates(device: Device): Promise<void> {
         const path = `${devicePath(device.id)}.info`;
-        const release = device.app?.edition === 'direct' ? this.appRelease : undefined;
+        const release =
+            device.app && device.app.edition !== 'unknown' ? this.appReleases[device.app.edition] : undefined;
         const update = release && device.app ? hasNewerTaskerApp(device.app.version, release.version) : null;
         await Promise.all([
+            this.write(
+                `${path}.taskerVersionType`,
+                device.app?.edition === 'play' ? 'Play Store' : device.app?.edition === 'direct' ? 'Direct' : 'Unknown',
+            ),
             this.write(`${path}.taskerVersion`, device.app?.version ?? ''),
             this.write(`${path}.taskerLatestVersion`, release?.version ?? ''),
             this.write(`${path}.taskerUpdateAvailable`, update),
@@ -609,26 +617,28 @@ export class Tasker extends utils.Adapter {
         ]);
     }
 
-    checkTaskerAppUpdates(): Promise<TaskerAppRelease> {
-        this.appCheck ??= this.fetchAppRelease().finally(() => {
-            this.appCheck = undefined;
+    checkTaskerAppUpdates(edition: Edition): Promise<TaskerAppRelease> {
+        this.appChecks[edition] ??= this.fetchAppRelease(edition).finally(() => {
+            delete this.appChecks[edition];
         });
-        return this.appCheck;
+        return this.appChecks[edition];
     }
 
-    private async fetchAppRelease(): Promise<TaskerAppRelease> {
-        this.nextAppCheck = Date.now() + 60 * 60 * 1000;
-        const release = await fetchDirectRelease(this.abort.signal);
-        this.appRelease = release;
-        this.nextAppCheck = Date.now() + 24 * 60 * 60 * 1000;
+    private async fetchAppRelease(edition: Edition): Promise<TaskerAppRelease> {
+        this.nextAppCheck[edition] = Date.now() + 60 * 60 * 1000;
+        const release = await fetchRelease(edition, this.abort.signal);
+        this.appReleases[edition] = release;
+        this.nextAppCheck[edition] = Date.now() + 24 * 60 * 60 * 1000;
         await Promise.all(
-            [...this.devices.values()].map(device =>
-                this.enqueue(device, () => this.writeAppStates(device)).catch(error => {
-                    if (!device.abort.signal.aborted && !this.abort.signal.aborted) {
-                        this.log.warn(errorMessage(error));
-                    }
-                }),
-            ),
+            [...this.devices.values()]
+                .filter(device => device.app?.edition === edition)
+                .map(device =>
+                    this.enqueue(device, () => this.writeAppStates(device)).catch(error => {
+                        if (!device.abort.signal.aborted && !this.abort.signal.aborted) {
+                            this.log.warn(errorMessage(error));
+                        }
+                    }),
+                ),
         );
         return release;
     }

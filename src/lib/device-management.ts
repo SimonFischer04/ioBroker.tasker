@@ -8,7 +8,7 @@ import type {
     InstanceDetails,
 } from '@iobroker/dm-utils';
 import type { Tasker } from './adapter';
-import { directReleaseIndex } from './app-updates';
+import { directReleaseIndex, playStoreUrl, type Edition } from './app-updates';
 import { TaskerProjectImportRequiredError, taskerProjectDownloadUrl, taskerProjectVersion } from './project';
 import { deviceUrl, taskId, tokenPattern } from './protocol';
 import type { Endpoint } from './protocol';
@@ -75,11 +75,31 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     description: tr('Check for Tasker app updates', 'Tasker-App auf Updates prüfen'),
                     handler: async ctx => ({
                         refresh: await this.perform(ctx, async () => {
-                            const { version } = await this.adapter.checkTaskerAppUpdates();
+                            const editions = new Set<Edition>();
+                            for (const { app } of this.adapter.managedDevices) {
+                                if (app && app.edition !== 'unknown') {
+                                    editions.add(app.edition);
+                                }
+                            }
+                            if (!editions.size) {
+                                editions.add('direct');
+                                editions.add('play');
+                            }
+                            const results = await Promise.all(
+                                [...editions].map(async edition => {
+                                    const label = edition === 'play' ? 'Play Store' : 'Direct';
+                                    try {
+                                        const { version } = await this.adapter.checkTaskerAppUpdates(edition);
+                                        return `${label}: ${version}`;
+                                    } catch (error) {
+                                        return `${label}: ${String(error)}`;
+                                    }
+                                }),
+                            );
                             await ctx.showMessage(
                                 tr(
-                                    `Latest stable Tasker direct version: ${version}`,
-                                    `Aktuelle stabile Tasker-Direktversion: ${version}`,
+                                    `Latest stable Tasker versions\n${results.join('\n')}`,
+                                    `Aktuelle stabile Tasker-Versionen\n${results.join('\n')}`,
                                 ),
                             );
                         }),
@@ -103,6 +123,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
             });
             const items: Record<string, ConfigItemAny> = {
                 taskerVersion: info('taskerVersion', tr('Installed Tasker app', 'Installierte Tasker-App')),
+                taskerVersionType: info('taskerVersionType', tr('Version type', 'Versionstyp')),
                 handlerVersion: info(
                     'handlerVersion',
                     tr('Installed ioBroker handler', 'Installierter ioBroker-Handler'),
@@ -118,10 +139,10 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     tr('Last failed command', 'Letzter fehlgeschlagener Befehl'),
                 ),
             };
-            if (app?.edition === 'direct') {
+            if (app && app.edition !== 'unknown') {
                 items.taskerLatestVersion = info(
                     'taskerLatestVersion',
-                    tr('Latest stable direct version', 'Aktuelle stabile Direktversion'),
+                    tr('Latest stable Tasker version', 'Aktuelle stabile Tasker-Version'),
                 );
             }
             const controls: NonNullable<Parameters<typeof context.addDevice>[0]['controls']> = [];
@@ -188,7 +209,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         icon: 'update',
                         text: tr('Tasker app', 'Tasker-App'),
                         tooltip: tr('Tasker app update available', 'Update für die Tasker-App verfügbar'),
-                        ...(app?.edition === 'direct' && { actionId: 'downloadTaskerApp' }),
+                        ...(app && app.edition !== 'unknown' && { actionId: 'downloadTaskerApp' }),
                     },
                 ],
                 controls,
@@ -198,15 +219,27 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         description: tr('Tasker project update', 'Tasker-Projekt aktualisieren'),
                         handler: (_device, ctx) => this.refresh(ctx, () => this.showProject(ctx, id), 'none'),
                     },
-                    ...(app?.edition === 'direct'
+                    ...(app && app.edition !== 'unknown'
                         ? [
                               {
                                   id: 'downloadTaskerApp',
-                                  description: tr(
-                                      'Open official Tasker APK download',
-                                      'Offiziellen Tasker-APK-Download öffnen',
-                                  ),
+                                  description:
+                                      app.edition === 'play'
+                                          ? tr('Open Google Play', 'Google Play öffnen')
+                                          : tr(
+                                                'Open official Tasker APK download',
+                                                'Offiziellen Tasker-APK-Download öffnen',
+                                            ),
                                   handler: async (_device: string, ctx: ActionContext) => {
+                                      if (app.edition === 'play') {
+                                          await this.showDownload(
+                                              ctx,
+                                              tr('Tasker on Google Play', 'Tasker bei Google Play'),
+                                              playStoreUrl,
+                                              'Google Play',
+                                          );
+                                          return { refresh: 'none' as const };
+                                      }
                                       const release = this.adapter.latestTaskerAppRelease;
                                       await this.showDownload(
                                           ctx,

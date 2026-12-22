@@ -242,6 +242,8 @@ tests.integration(path.join(__dirname, '..'), {
                     const fetchOriginal = globalThis.fetch;
                     globalThis.fetch = (input, init) => input === ${JSON.stringify(downloadArchive)}
                         ? Promise.resolve(new Response('<a href="Tasker.6.7.8.apk">6.7.8</a>'))
+                        : input === 'https://tasker.joaoapps.com/releases/playstore/'
+                        ? Promise.resolve(new Response('<a href="Tasker.6.8.1.apk">6.8.1</a>'))
                         : fetchOriginal(input, init);
                 `;
                 await harness.startAdapter(adapterPreload(mockArchive));
@@ -466,7 +468,14 @@ tests.integration(path.join(__dirname, '..'), {
                 );
                 assert.equal(await value(tablet, 'info.projectVersion'), String(taskerProjectVersion));
                 assert.equal(await value(tablet, 'info.projectReimportRequired'), false);
-                assert.equal(await value(tablet, 'info.taskerUpdateAvailable'), null);
+                assert.equal(await value(direct, 'info.taskerVersionType'), 'Direct');
+                assert.equal(await value(tablet, 'info.taskerVersionType'), 'Play Store');
+                assert.equal(await value(tablet, 'info.taskerLatestVersion'), '6.8.1');
+                assert.equal(await value(tablet, 'info.taskerUpdateAvailable'), true);
+                assert.equal(
+                    await value(tablet, 'info.taskerDownloadUrl'),
+                    'https://play.google.com/store/apps/details?id=net.dinglisch.android.taskerm',
+                );
                 assert.equal(tablet.updates, 2);
                 assert.equal(tablet.sentProjects, 4);
 
