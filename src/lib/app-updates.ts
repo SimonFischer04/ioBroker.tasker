@@ -1,5 +1,9 @@
 export const directReleaseIndex = 'https://tasker.joaoapps.com/releases/direct/';
 
+export const playStoreUrl = 'https://play.google.com/store/apps/details?id=net.dinglisch.android.taskerm';
+const archives = { direct: directReleaseIndex, play: 'https://tasker.joaoapps.com/releases/playstore/' };
+export type Edition = keyof typeof archives;
+
 export interface TaskerAppRelease {
     version: string;
     url: string;
@@ -20,30 +24,30 @@ export function hasNewerTaskerApp(current: string, latest: string): boolean {
     return difference !== undefined && difference > 0;
 }
 
-export function parseDirectReleases(html: string): TaskerAppRelease {
+export function parseReleases(html: string, edition: Edition): TaskerAppRelease {
+    const archive = archives[edition];
     let latest: TaskerAppRelease | undefined;
     for (const match of html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)) {
-        const path =
-            /^(?:https:\/\/tasker\.joaoapps\.com\/releases\/direct\/|\/releases\/direct\/|\.\/)?Tasker\.(\d+\.\d+(?:\.\d+)?)\.apk$/i.exec(
-                match[1],
-            );
+        const prefix = [archive, new URL(archive).pathname].find(value => match[1].startsWith(value));
+        const filename = match[1].slice(prefix?.length ?? 0);
+        const path = /^(?:\.\/)?Tasker\.(\d+\.\d+(?:\.\d+)?)\.apk$/i.exec(filename);
         if (path && (!latest || hasNewerTaskerApp(latest.version, path[1]))) {
-            latest = { version: path[1], url: new URL(match[1], directReleaseIndex).href };
+            latest = { version: path[1], url: edition === 'play' ? playStoreUrl : new URL(filename, archive).href };
         }
     }
     if (!latest) {
-        throw new Error('No stable Tasker APK was found in the direct-download archive.');
+        throw new Error('No stable Tasker APK was found in the release archive.');
     }
     return latest;
 }
 
-export async function fetchDirectRelease(signal: AbortSignal): Promise<TaskerAppRelease> {
-    const response = await fetch(directReleaseIndex, {
+export async function fetchRelease(edition: Edition, signal: AbortSignal): Promise<TaskerAppRelease> {
+    const response = await fetch(archives[edition], {
         signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
         redirect: 'error',
     });
     if (!response.ok) {
         throw new Error(`Tasker release archive returned HTTP ${response.status}.`);
     }
-    return parseDirectReleases(await response.text());
+    return parseReleases(await response.text(), edition);
 }

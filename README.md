@@ -48,7 +48,7 @@ Device IDs remain stable when their name or network address changes. Each device
 | `info.lastCommandError` | Most recent failed command and its error. Successful status polls leave it available for diagnosis. |
 | `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and whether the bundled revision exceeds the highest revision Tasker has installed. |
 | `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
-| `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |
+| `info.taskerVersion`, `info.taskerVersionType`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version, edition and update information. |
 
 The adapter acknowledges a command write (`ack: true`) after Tasker returns success. If the device is unreachable or Tasker rejects the command, the write stays unacknowledged. The adapter logs a warning and stores the error in `info.lastCommandError`. Each command is attempted once. If a command times out, check the device before retrying because the task may already have run.
 
@@ -76,7 +76,7 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 
 - **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. After a rollback, the adapter waits for a signed revision newer than the highest revision Tasker has installed.
 - **Project.** The Device Manager compares the installed and bundled project revisions and links to the XML. Follow the project replacement steps below.
-- **Tasker app.** The adapter checks the [official direct-download archive](https://tasker.joaoapps.com/releases/direct/) about once a day after detecting a direct build. Use **Check for Tasker app updates** for an immediate check. The download link points to the latest stable APK when an update is available. Install it manually on Android.
+- **Tasker app.** The device card shows **Version type** as Direct, Play Store or Unknown. About once a day the adapter checks the official [Direct](https://tasker.joaoapps.com/releases/direct/) or [Play Store](https://tasker.joaoapps.com/releases/playstore/) archive for the latest stable version of each detected edition. Use **Check for Tasker app updates** for an immediate check. Update links open the direct APK or Google Play. Google Play availability may vary during staged rollouts. Devices with an unknown edition skip automatic checks.
 
 ### Replace the Tasker project
 

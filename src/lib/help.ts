@@ -20,7 +20,7 @@ Find devices under ${namespace}.devices and match their object names and IDs to 
 - tasks.<actionId> is a write-only boolean button for a configured task. Write true with ack false. Each press can start the task again.
 - info.handlerVersion reports the active signed handler. info.updateAvailable is true when the bundled revision exceeds the highest revision Tasker has installed. Choose Handler update in Device Manager and confirm to install an available handler.
 - info.projectVersion, info.projectLatestVersion and info.projectUpdateAvailable track the Tasker project. info.projectReimportRequired and info.projectNotice report the need and reason for a manual import. Use Device Manager for the download.
-- info.taskerVersion reports the installed Android app. For the direct-download edition, info.taskerLatestVersion, info.taskerUpdateAvailable and info.taskerDownloadUrl report the latest stable APK and its official link on update. This APK must be installed manually.
+- info.taskerVersion reports the installed Android app. info.taskerVersionType identifies Direct, Play Store or Unknown. For known editions, info.taskerLatestVersion, info.taskerUpdateAvailable and info.taskerDownloadUrl report the latest stable release and its direct APK or Google Play link when an update is available.
 
 Use sendTo('${namespace}', 'runTask', { deviceId, task }, callback) to run a task by name and get { ok: true } or { ok: false, error }.
 
