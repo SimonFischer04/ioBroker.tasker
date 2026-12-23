@@ -170,12 +170,7 @@ export class Tasker extends utils.Adapter {
         return this.appRelease;
     }
 
-    get managedDevices(): {
-        id: string;
-        settings: DeviceSettings;
-        address: string;
-        app?: TaskerApp;
-    }[] {
+    get managedDevices(): { id: string; settings: DeviceSettings; address: string; app?: TaskerApp }[] {
         return [...this.devices.values()].map(({ id, endpoint, settings, app }) => ({
             id,
             settings,
@@ -734,10 +729,7 @@ export class Tasker extends utils.Adapter {
         device: Device,
         hello: Hello,
         installHandler: boolean,
-    ): Promise<{
-        hello: Hello;
-        error?: Error;
-    }> {
+    ): Promise<{ hello: Hello; error?: Error }> {
         const release = this.releaseFor(hello.projectVersion);
         if (!release || hello.handlerVersion >= release.version) {
             return { hello };
