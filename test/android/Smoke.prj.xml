@@ -24,5 +24,6 @@ try {
 } finally {
     out.close();
 }</Str><Str sr="arg1" ve="3"/><Int sr="arg2" val="0"/></Action>
+    <Action sr="act1" ve="7"><code>126</code><Str sr="arg0" ve="3">%par1</Str><Int sr="arg1" val="1"/><Int sr="arg2" val="0"/><Int sr="arg3" val="0"/><Str sr="arg4" ve="3"/></Action>
   </Task>
 </TaskerData>

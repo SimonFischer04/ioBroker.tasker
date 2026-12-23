@@ -77,6 +77,18 @@ sendTo('tasker.0', 'runTask', {
 });
 ```
 
+With Tasker project v4 or newer, set `returnValue: true` to collect up to 4,096 characters from the called task's **Return** action. The callback receives `{ ok: true, value: '42' }` for a task that returns `42`, or `{ ok: true }` when the task completes without a return value.
+
+```javascript
+sendTo('tasker.0', 'runTask', {
+    deviceId,
+    task: 'Read tablet battery',
+    returnValue: true,
+}, result => {
+    if (result.ok && result.value !== undefined) log(`Battery: ${result.value}%`);
+});
+```
+
 ## MCP help
 
 The adapter advertises `common.supportedMessages.help` for clients using ioBroker's `adapter_help`. The read-only response lists the instance's states and provides operation instructions.

@@ -18,6 +18,10 @@ export interface TaskParameters {
     par2?: string;
 }
 
+export interface TaskRunOptions extends TaskParameters {
+    returnValue?: boolean;
+}
+
 export const maxTaskParameterLength = 4096;
 
 export function isTaskParameter(value: unknown): value is string | undefined {
@@ -259,7 +263,18 @@ export class TaskerClient {
         return projectPath;
     }
 
-    async run(task: string, { par1, par2 }: TaskParameters = {}): Promise<void> {
-        await this.request('run', { task, par1: par1 || undefined, par2: par2 || undefined }, 35_000);
+    async run(task: string, { par1, par2, returnValue }: TaskRunOptions = {}): Promise<string | undefined> {
+        const { value } = await this.request(
+            'run',
+            { task, par1: par1 || undefined, par2: par2 || undefined, returnValue: returnValue || undefined },
+            35_000,
+        );
+        if (returnValue && value !== undefined) {
+            if (typeof value !== 'string' || value.length > 4096) {
+                throw new Error('Tasker returned an invalid task return value.');
+            }
+            return value;
+        }
+        return undefined;
     }
 }

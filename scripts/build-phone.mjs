@@ -37,6 +37,7 @@ if (
         project.minProjectVersionForHandler,
         project.minProjectVersionForTasks,
         project.minProjectVersionForParameters,
+        project.minProjectVersionForReturns,
     ].every(value => positiveRevision(value) && value <= project.version)
 ) {
     throw new Error('Invalid Tasker project revision metadata.');
@@ -110,11 +111,11 @@ const performTask = (mode, par1, par2) =>
                 int(1, '%priority+1'),
                 string(2, par1),
                 string(3, par2),
-                string(4),
+                string(4, '%bridge_result'),
                 int(5, 0),
                 int(6, 0),
                 string(7),
-                int(8, 0),
+                int(8, 1),
                 int(9, 0),
                 int(10, 0),
             ],
@@ -142,10 +143,13 @@ const sendResponse = action(
 const dispatch = [
     js(read('tasker/authorize.js')),
     ...route('prepare', prepare),
-    ...route('selfTest', execute, complete),
     ...route(
-        'execute',
-        action(347, [int(0, 7), string(1), string(2, '%bridge_tasks')], { continueOnError: true }),
+        'handler',
+        ...block(
+            '%handler_mode',
+            'execute',
+            action(347, [int(0, 7), string(1), string(2, '%bridge_tasks')], { continueOnError: true }),
+        ),
         execute,
         complete,
         ...block(

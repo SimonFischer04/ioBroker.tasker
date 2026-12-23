@@ -216,8 +216,9 @@ tests.integration(root, {
                     task: parameterTask,
                     par1,
                     par2,
+                    returnValue: true,
                 });
-                assert.deepEqual(withParameters, { ok: true });
+                assert.deepEqual(withParameters, { ok: true, value: par1 });
                 await until(() => hasTaskerFile('iobroker-e2e-parameters'), 'Tasker did not receive the parameters');
                 assertFileMatches(
                     '/data/user/0/net.dinglisch.android.taskerm/files/iobroker-e2e-parameters',

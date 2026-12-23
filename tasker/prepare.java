@@ -60,7 +60,7 @@ void prepareRequest() throws Exception {
         }
         tasker.setVariable("handler_mode", "selfTest");
         tasker.setVariable("bridge_file", stageScript(candidate).getAbsolutePath());
-        tasker.setVariable("bridge_route", "selfTest");
+        tasker.setVariable("bridge_route", "handler");
         return;
     }
     if (active == null) {
@@ -70,7 +70,7 @@ void prepareRequest() throws Exception {
     tasker.setVariable("handler_mode", "execute");
     tasker.setVariable("bridge_active_version", Integer.toString(active.getInt("version")));
     tasker.setVariable("bridge_file", stageScript(active).getAbsolutePath());
-    tasker.setVariable("bridge_route", "execute");
+    tasker.setVariable("bridge_route", "handler");
 }
 
 tasker.setVariable("bridge_route", "respond");

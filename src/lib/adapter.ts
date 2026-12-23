@@ -8,6 +8,7 @@ import { fetchDirectRelease, hasNewerTaskerApp, type TaskerAppRelease } from './
 import {
     handlerIncludesCurrentProject,
     minProjectVersionForParameters,
+    minProjectVersionForReturns,
     minProjectVersionForTasks,
     needsProjectReimport,
     projectNotice,
@@ -27,7 +28,7 @@ import {
     TaskerConnectionError,
     taskId,
 } from './protocol';
-import type { Endpoint, Hello, Release, ReleaseVariant, TaskerApp, TaskParameters } from './protocol';
+import type { Endpoint, Hello, Release, ReleaseVariant, TaskerApp, TaskRunOptions } from './protocol';
 
 type DeviceSettings = {
     name: string;
@@ -115,19 +116,31 @@ export class Tasker extends utils.Adapter {
         }
     }
 
-    private async runTaskMessage(message: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+    private async runTaskMessage(message: unknown): Promise<
+        | {
+              ok: true;
+              value?: string;
+          }
+        | {
+              ok: false;
+              error: string;
+          }
+    > {
         if (!isRecord(message) || typeof message.deviceId !== 'string' || !isTaskName(message.task)) {
             return { ok: false, error: 'Provide the device ID and exact Tasker task name.' };
         }
-        const { deviceId, task, par1, par2 } = message;
+        const { deviceId, task, par1, par2, returnValue } = message;
         if (!isTaskParameter(par1) || !isTaskParameter(par2)) {
             return { ok: false, error: `par1 and par2 must be strings of up to ${maxTaskParameterLength} characters.` };
+        }
+        if (returnValue !== undefined && typeof returnValue !== 'boolean') {
+            return { ok: false, error: 'returnValue must be true or false.' };
         }
         try {
             await this.initialization;
             const device = this.getDevice(deviceId);
-            await this.enqueue(device, () => this.executeTask(device, task, { par1, par2 }));
-            return { ok: true };
+            const value = await this.enqueue(device, () => this.executeTask(device, task, { par1, par2, returnValue }));
+            return value === undefined ? { ok: true } : { ok: true, value };
         } catch (error) {
             return { ok: false, error: errorMessage(error) };
         }
@@ -157,7 +170,12 @@ export class Tasker extends utils.Adapter {
         return this.appRelease;
     }
 
-    get managedDevices(): { id: string; settings: DeviceSettings; address: string; app?: TaskerApp }[] {
+    get managedDevices(): {
+        id: string;
+        settings: DeviceSettings;
+        address: string;
+        app?: TaskerApp;
+    }[] {
         return [...this.devices.values()].map(({ id, endpoint, settings, app }) => ({
             id,
             settings,
@@ -716,7 +734,10 @@ export class Tasker extends utils.Adapter {
         device: Device,
         hello: Hello,
         installHandler: boolean,
-    ): Promise<{ hello: Hello; error?: Error }> {
+    ): Promise<{
+        hello: Hello;
+        error?: Error;
+    }> {
         const release = this.releaseFor(hello.projectVersion);
         if (!release || hello.handlerVersion >= release.version) {
             return { hello };
@@ -793,23 +814,27 @@ export class Tasker extends utils.Adapter {
         }
     }
 
-    private async executeTask(device: Device, task: string, parameters: TaskParameters = {}): Promise<void> {
+    private async executeTask(device: Device, task: string, options: TaskRunOptions = {}): Promise<string | undefined> {
         if (!device.settings.enabled) {
             throw new Error('Enable the device first.');
         }
         const client = this.client(device);
         let verified = false;
+        let value: string | undefined;
         try {
             const hello = await this.readHello(device);
             verified = true;
-            if ((parameters.par1 || parameters.par2) && hello.projectVersion < minProjectVersionForParameters) {
+            if (options.returnValue && hello.projectVersion < minProjectVersionForReturns) {
+                throw new Error(`Import Tasker project v${minProjectVersionForReturns} to receive task return values.`);
+            }
+            if ((options.par1 || options.par2) && hello.projectVersion < minProjectVersionForParameters) {
                 throw new Error(`Import Tasker project v${minProjectVersionForParameters} to pass task parameters.`);
             }
             // Project v1 can only execute names approved by its installed bridge.
             if (hello.projectVersion < minProjectVersionForTasks && !task.startsWith('ioBroker: ')) {
                 throw new TaskerProjectImportRequiredError(device.id, hello.projectVersion, minProjectVersionForTasks);
             }
-            await client.run(task, parameters);
+            value = await client.run(task, options);
         } catch (error) {
             const label = JSON.stringify(task);
             const reason = errorMessage(error);
@@ -821,6 +846,7 @@ export class Tasker extends utils.Adapter {
             throw error;
         }
         await this.setOnline(device, true);
+        return value;
     }
 
     private async onStateChange(id: string, state: ioBroker.State | null | undefined): Promise<void> {

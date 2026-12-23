@@ -1,4 +1,4 @@
-import { minProjectVersionForParameters } from './project';
+import { minProjectVersionForParameters, minProjectVersionForReturns } from './project';
 import { maxTaskParameterLength } from './protocol';
 
 export function getAdapterHelp(
@@ -27,6 +27,7 @@ Find devices under ${namespace}.devices and match their object names and IDs to 
 
 Use sendTo('${namespace}', 'runTask', { deviceId, task }, callback) to run a task by name and get { ok: true } or { ok: false, error }.
 With Tasker project v${minProjectVersionForParameters} or newer, add optional par1 and par2 strings for Tasker's %par1 and %par2. Each accepts up to ${maxTaskParameterLength} characters. An empty string is equivalent to omitting the parameter.
+With project v${minProjectVersionForReturns} or newer, set returnValue: true to receive the Tasker Return action's text as result.value when the task returns a value.
 
 Check that the target device is online before sending a command. Check the acknowledgment or callback afterwards. A timeout can leave task execution uncertain, so verify before trying again.`,
     };
