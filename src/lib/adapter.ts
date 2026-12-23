@@ -21,6 +21,7 @@ import {
     protocolVersion,
     TaskerClient,
     TaskerConnectionError,
+    TaskerTimeoutError,
     taskId,
 } from './protocol';
 import type { Endpoint, Hello, Release, ReleaseVariant, TaskerApp } from './protocol';
@@ -54,6 +55,10 @@ const diagnostics = {
     lastSeen: { name: 'Last successful connection', type: 'number', role: 'value.time' },
     lastError: { name: 'Device or handler update error', type: 'string', role: 'text' },
     lastCommandError: { name: 'Last failed command', type: 'string', role: 'text' },
+    lastRunTask: { name: 'Last task run', type: 'string', role: 'text' },
+    lastRunAt: { name: 'Last task start', type: 'number', role: 'value.time' },
+    lastRunDuration: { name: 'Last task duration', type: 'number', role: 'value.interval', unit: 'ms' },
+    lastRunOutcome: { name: 'Last task outcome', type: 'string', role: 'text' },
     handlerVersion: { name: 'Installed handler version', type: 'string', role: 'text' },
     updateAvailable: { name: 'Handler update available', type: 'boolean', role: 'indicator' },
     projectVersion: { name: 'Installed Tasker project revision', type: 'string', role: 'text' },
@@ -65,7 +70,7 @@ const diagnostics = {
     taskerLatestVersion: { name: 'Latest stable Tasker direct version', type: 'string', role: 'text' },
     taskerUpdateAvailable: { name: 'Tasker app update available', type: 'boolean', role: 'indicator' },
     taskerDownloadUrl: { name: 'Official Tasker APK download', type: 'string', role: 'text.url' },
-} satisfies Record<string, Pick<ioBroker.StateCommon, 'name' | 'type' | 'role'>>;
+} satisfies Record<string, Pick<ioBroker.StateCommon, 'name' | 'type' | 'role' | 'unit'>>;
 
 export class Tasker extends utils.Adapter {
     private readonly devices = new Map<string, Device>();
@@ -788,7 +793,10 @@ export class Tasker extends utils.Adapter {
             throw new Error('Enable the device first.');
         }
         const client = this.client(device);
+        const startedAt = Date.now();
+        const start = performance.now();
         let verified = false;
+        let outcome: 'success' | 'error' | 'timeout' = 'success';
         try {
             const hello = await this.readHello(device);
             verified = true;
@@ -798,6 +806,7 @@ export class Tasker extends utils.Adapter {
             }
             await client.run(task);
         } catch (error) {
+            outcome = error instanceof TaskerTimeoutError ? 'timeout' : 'error';
             const label = JSON.stringify(task);
             const reason = errorMessage(error);
             this.log.warn(`Tasker command ${label} failed on ${JSON.stringify(device.settings.name)}: ${reason}`);
@@ -806,6 +815,17 @@ export class Tasker extends utils.Adapter {
             }
             await this.recordError(device, `${label}: ${reason}`, 'lastCommandError');
             throw error;
+        } finally {
+            if (!this.abort.signal.aborted && !device.abort.signal.aborted) {
+                const path = `${devicePath(device.id)}.info`;
+                const duration = Math.round(performance.now() - start);
+                await Promise.all([
+                    this.write(`${path}.lastRunTask`, task),
+                    this.write(`${path}.lastRunAt`, startedAt),
+                    this.write(`${path}.lastRunDuration`, duration),
+                    this.write(`${path}.lastRunOutcome`, outcome),
+                ]).catch(error => this.log.warn(`Could not save Tasker run details: ${errorMessage(error)}`));
+            }
         }
         await this.setOnline(device, true);
     }

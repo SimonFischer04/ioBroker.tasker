@@ -46,6 +46,7 @@ Device IDs remain stable when their name or network address changes. Each device
 | `tasks.<actionId>` | Write `true` with `ack: false` for each task press. |
 | `info.online`, `info.lastSeen`, `info.lastError` | Reachability, timestamp of the last successful contact and current device or handler update error. |
 | `info.lastCommandError` | Most recent failed command and its error. Successful status polls leave it available for diagnosis. |
+| `info.lastRunTask`, `info.lastRunAt`, `info.lastRunDuration`, `info.lastRunOutcome` | Most recent task attempt and its outcome (`success`, `error` or `timeout`). Start time is Unix milliseconds and duration is elapsed milliseconds. |
 | `info.handlerVersion`, `info.updateAvailable` | Active signed handler version and whether the bundled revision exceeds the highest revision Tasker has installed. |
 | `info.projectVersion`, `info.projectLatestVersion`, `info.projectUpdateAvailable`, `info.projectReimportRequired`, `info.projectNotice` | Tasker project revisions and reimport diagnostics. |
 | `info.taskerVersion`, `info.taskerLatestVersion`, `info.taskerUpdateAvailable`, `info.taskerDownloadUrl` | Installed Tasker app version and direct-download update information. |

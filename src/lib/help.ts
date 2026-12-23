@@ -15,6 +15,7 @@ Find devices under ${namespace}.devices and match their object names and IDs to 
 - ${namespace}.info.connection is true when at least one enabled device is reachable.
 - info.online shows per-device reachability. info.lastSeen is the last successful contact in Unix milliseconds. Check info.lastError for device and handler update errors.
 - info.lastCommandError records the most recent failed command and its error. Successful polls do not clear it.
+- info.lastRunTask, info.lastRunAt, info.lastRunDuration and info.lastRunOutcome describe the most recent task attempt. The start and duration are in milliseconds. Outcomes are success, error or timeout.
 - The configured status polling interval is ${interval} seconds.
 - control.runTask accepts the exact name of an existing Tasker task as a string with ack false.
 - tasks.<actionId> is a write-only boolean button for a configured task. Write true with ack false. Each press can start the task again.

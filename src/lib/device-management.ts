@@ -117,6 +117,10 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     'lastCommandError',
                     tr('Last failed command', 'Letzter fehlgeschlagener Befehl'),
                 ),
+                lastRunTask: info('lastRunTask', tr('Last task run', 'Letzter ausgeführter Task')),
+                lastRunAt: info('lastRunAt', tr('Last task start', 'Start des letzten Tasks')),
+                lastRunDuration: info('lastRunDuration', tr('Last task duration', 'Dauer des letzten Tasks')),
+                lastRunOutcome: info('lastRunOutcome', tr('Last task outcome', 'Ergebnis des letzten Tasks')),
             };
             if (app?.edition === 'direct') {
                 items.taskerLatestVersion = info(
