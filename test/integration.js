@@ -545,9 +545,15 @@ tests.integration(path.join(__dirname, '..'), {
 
                 assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
                 assert.deepEqual(direct.calls, [notificationTask]);
+                assert.equal(await value(direct, 'info.lastRunTask'), notificationTask);
+                assert.equal(await value(direct, 'info.lastRunOutcome'), 'success');
+                assert((await value(direct, 'info.lastRunAt')) > 0);
+                assert((await value(direct, 'info.lastRunDuration')) >= 0);
                 const missing = await runTask(direct, calendarTask);
                 assert.equal(missing.ok, false);
                 assert.match(missing.error, /Task is missing/);
+                assert.equal(await value(direct, 'info.lastRunTask'), calendarTask);
+                assert.equal(await value(direct, 'info.lastRunOutcome'), 'error');
                 const invalid = await runTask(direct, '');
                 assert.equal(invalid.ok, false);
                 assert.match(invalid.error, /exact Tasker task name/);

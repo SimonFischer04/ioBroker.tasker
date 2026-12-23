@@ -109,6 +109,7 @@ export function loadRelease(directory: string, variant: ReleaseVariant = 'curren
 }
 
 export class TaskerConnectionError extends Error {}
+export class TaskerTimeoutError extends TaskerConnectionError {}
 
 function transportDetails(error: unknown, body: string, startedAt: number, responseStatus: number | undefined): string {
     const cause = error instanceof Error ? error.cause : undefined;
@@ -162,7 +163,7 @@ export class TaskerClient {
             const details =
                 op === 'update' || op === 'listTasks' ? transportDetails(error, body, startedAt, responseStatus) : '';
             if (deadline.aborted) {
-                throw new TaskerConnectionError(`Tasker ${op} timed out.${details}`, { cause: error });
+                throw new TaskerTimeoutError(`Tasker ${op} timed out.${details}`, { cause: error });
             }
             if (error instanceof TypeError) {
                 throw new TaskerConnectionError(`Could not connect to the Tasker HTTP profile (${op}).${details}`, {
