@@ -1,3 +1,6 @@
+import { minProjectVersionForParameters } from './project';
+import { maxTaskParameterLength } from './protocol';
+
 export function getAdapterHelp(
     namespace: string,
     interval: number,
@@ -23,6 +26,7 @@ Find devices under ${namespace}.devices and match their object names and IDs to 
 - info.taskerVersion reports the installed Android app. For the direct-download edition, info.taskerLatestVersion, info.taskerUpdateAvailable and info.taskerDownloadUrl report the latest stable APK and its official link on update. This APK must be installed manually.
 
 Use sendTo('${namespace}', 'runTask', { deviceId, task }, callback) to run a task by name and get { ok: true } or { ok: false, error }.
+With Tasker project v${minProjectVersionForParameters} or newer, add optional par1 and par2 strings for Tasker's %par1 and %par2. Each accepts up to ${maxTaskParameterLength} characters. An empty string is equivalent to omitting the parameter.
 
 Check that the target device is online before sending a command. Check the acknowledgment or callback afterwards. A timeout can leave task execution uncertain, so verify before trying again.`,
     };

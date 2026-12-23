@@ -21,6 +21,9 @@ var handler_status = '500';
 var handler_body = '';
 var handler_task = '';
 var bridge_run = '0';
+var bridge_parameters = 'none';
+var bridge_par1 = '';
+var bridge_par2 = '';
 
 function rejectRequest(status, error) {
     bridge_status = String(status);
@@ -51,6 +54,10 @@ function authorized(token) {
     return difference === 0;
 }
 
+function validParameter(value) {
+    return value === undefined || (typeof value === 'string' &amp;&amp; value.length &lt;= 4096);
+}
+
 function readRequest() {
     var token = String(global('IoBrokerToken') || '');
     if (!/^[0-9a-f]{64}$/.test(token)) {
@@ -71,6 +78,16 @@ function readRequest() {
         if (!request || !['hello', 'update', 'listTasks', 'status', 'run'].includes(request.op)) {
             rejectRequest(400, 'Unknown operation.');
             return;
+        }
+        if (request.op === 'run') {
+            if (!validParameter(request.par1) || !validParameter(request.par2)) {
+                rejectRequest(400, 'Invalid Tasker task parameters.');
+                return;
+            }
+            bridge_par1 = request.par1 || '';
+            bridge_par2 = request.par2 || '';
+            var parameters = (bridge_par1 ? '1' : '') + (bridge_par2 ? '2' : '');
+            bridge_parameters = parameters || 'none';
         }
         bridge_request = raw;
         bridge_route = 'prepare';
@@ -96,7 +113,9 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = 2;
+// The signed handler reads this marker to select the v2 task-list rules.
+// int project = 2;
+int projectRevision = 3;
 byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
@@ -141,7 +160,7 @@ JSONObject verifiedPackage(JSONObject body) throws Exception {
     JSONObject meta = new JSONObject(manifest);
     int revision = meta.getInt("version");
     int minProject = meta.getInt("minProjectVersion");
-    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; project
+    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; projectRevision
             || script.length &lt; 1 || script.length &gt; 65536 || meta.getInt("size") != script.length
             || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
         throw new IllegalArgumentException("Invalid handler manifest");
@@ -214,7 +233,7 @@ void prepareRequest() throws Exception {
         }
         int handlerVersion = active == null ? 0 : active.getInt("version");
         JSONObject hello = new JSONObject().put("ok", true).put("deviceId", id)
-            .put("protocolVersion", 1).put("projectVersion", project)
+            .put("protocolVersion", 1).put("projectVersion", projectRevision)
             .put("handlerVersion", handlerVersion)
             .put("highestHandlerVersion", storage.optInt("highest", handlerVersion));
         try {
@@ -281,7 +300,9 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = 2;
+// The signed handler reads this marker to select the v2 task-list rules.
+// int project = 2;
+int projectRevision = 3;
 byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
@@ -326,7 +347,7 @@ JSONObject verifiedPackage(JSONObject body) throws Exception {
     JSONObject meta = new JSONObject(manifest);
     int revision = meta.getInt("version");
     int minProject = meta.getInt("minProjectVersion");
-    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; project
+    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; projectRevision
             || script.length &lt; 1 || script.length &gt; 65536 || meta.getInt("size") != script.length
             || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
         throw new IllegalArgumentException("Invalid handler manifest");
@@ -455,7 +476,9 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = 2;
+// The signed handler reads this marker to select the v2 task-list rules.
+// int project = 2;
+int projectRevision = 3;
 byte[] keyBytes = Base64.decode("MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGWMGCyK4vfGq+dcVwJavPdB1+SHNgcAlBUbA5YOQSWDTzI/9E1YFmwiwnI+ZxJn/j4kQg5QoP/n2cfQjS8CDRHQciyyzSJ48CmvM/hDkynYCRnfoHDJpGscDNboUDEursiKPDZw3mAg2QmnZ/3OK1r8rFshCheL6+a4VXrdoiVRK0Q02kWaHPIVIrG6xraOSWGS0yLLl3Y9teJ8rlsTe7v/ZxkH2pdvBE/Mf8zs8Ftnyk+TQyBnLL7oGrIykpU7KYemp+ABb+JcXP8pomAWjWZ66/Pwa24sPrdUMliE+wSZjkMgTHX0ybqkyGapQxBSo8urPaSu7xwqYd4xgIOcyNBftNiFmePh11TS+arLtrmV+lkoX4jb56k7j4TuGN4U+bNbJ4YFs4wOGI1qJG9GuvdIV3uBMwPRJhhmJ9YumYcELpgV/AWvW5APIo2DfVKlTYvv0kEX8yh3vU4UtCd5GOqg28G62d5S7/BW5VjzIEOIdCZ0YmIhfJZbgrfyUS4rAgMBAAE=", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-cfaed4bc20d760b86de7.json"));
@@ -500,7 +523,7 @@ JSONObject verifiedPackage(JSONObject body) throws Exception {
     JSONObject meta = new JSONObject(manifest);
     int revision = meta.getInt("version");
     int minProject = meta.getInt("minProjectVersion");
-    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; project
+    if (meta.getInt("protocolVersion") != 1 || revision &lt; 1 || minProject &lt; 1 || minProject &gt; projectRevision
             || script.length &lt; 1 || script.length &gt; 65536 || meta.getInt("size") != script.length
             || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
         throw new IllegalArgumentException("Invalid handler manifest");
@@ -612,16 +635,45 @@ try {
 }</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="0"/></Action>
     <Action sr="act12" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_run</lhs><op>0</op><rhs>1</rhs></Condition></ConditionList></Action>
     <Action sr="act13" ve="7"><code>549</code><Str sr="arg0" ve="3">%err</Str><Int sr="arg1" val="0"/><Int sr="arg2" val="1"/><Int sr="arg3" val="0"/></Action>
-    <Action sr="act14" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3"></Str><Str sr="arg3" ve="3"></Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
-    <Action sr="act15" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
+    <Action sr="act14" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_parameters</lhs><op>0</op><rhs>none</rhs></Condition></ConditionList></Action>
+    <Action sr="act15" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3"></Str><Str sr="arg3" ve="3"></Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
+    <Action sr="act16" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
 /* global err, bridge_status:writable, bridge_body:writable */
 if (typeof err !== 'undefined' &amp;&amp; err &amp;&amp; err !== '%err') {
     bridge_status = '500';
     bridge_body = '{"ok":false,"error":"Tasker could not perform the requested task."}';
 }</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
-    <Action sr="act16" ve="7"><code>38</code></Action>
     <Action sr="act17" ve="7"><code>38</code></Action>
-    <Action sr="act18" ve="7"><code>380</code><se>false</se><Bundle sr="arg0"><Vals sr="val"><net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr="" /&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES><net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type></Vals></Bundle><Str sr="arg1" ve="3">%http_request_id</Str><Str sr="arg2" ve="3">%bridge_status</Str><Str sr="arg3" ve="3"></Str><Int sr="arg4" val="0"/><Str sr="arg5" ve="3">%bridge_body</Str><Str sr="arg6" ve="3">application/json</Str><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Str sr="arg9" ve="3"></Str></Action>
+    <Action sr="act18" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_parameters</lhs><op>0</op><rhs>1</rhs></Condition></ConditionList></Action>
+    <Action sr="act19" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3">%bridge_par1</Str><Str sr="arg3" ve="3"></Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
+    <Action sr="act20" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
+/* global err, bridge_status:writable, bridge_body:writable */
+if (typeof err !== 'undefined' &amp;&amp; err &amp;&amp; err !== '%err') {
+    bridge_status = '500';
+    bridge_body = '{"ok":false,"error":"Tasker could not perform the requested task."}';
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act21" ve="7"><code>38</code></Action>
+    <Action sr="act22" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_parameters</lhs><op>0</op><rhs>2</rhs></Condition></ConditionList></Action>
+    <Action sr="act23" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3"></Str><Str sr="arg3" ve="3">%bridge_par2</Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
+    <Action sr="act24" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
+/* global err, bridge_status:writable, bridge_body:writable */
+if (typeof err !== 'undefined' &amp;&amp; err &amp;&amp; err !== '%err') {
+    bridge_status = '500';
+    bridge_body = '{"ok":false,"error":"Tasker could not perform the requested task."}';
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act25" ve="7"><code>38</code></Action>
+    <Action sr="act26" ve="7"><code>37</code><ConditionList sr="if"><Condition sr="c0" ve="3"><lhs>%bridge_parameters</lhs><op>0</op><rhs>12</rhs></Condition></ConditionList></Action>
+    <Action sr="act27" ve="7"><code>130</code><se>false</se><Str sr="arg0" ve="3">%handler_task</Str><Int sr="arg1"><var>%priority+1</var></Int><Str sr="arg2" ve="3">%bridge_par1</Str><Str sr="arg3" ve="3">%bridge_par2</Str><Str sr="arg4" ve="3"></Str><Int sr="arg5" val="0"/><Int sr="arg6" val="0"/><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Int sr="arg9" val="0"/><Int sr="arg10" val="0"/></Action>
+    <Action sr="act28" ve="7"><code>129</code><Str sr="arg0" ve="3">/* eslint-disable @typescript-eslint/no-unused-vars -- Tasker reads these outputs in the HTTP response action. */
+/* global err, bridge_status:writable, bridge_body:writable */
+if (typeof err !== 'undefined' &amp;&amp; err &amp;&amp; err !== '%err') {
+    bridge_status = '500';
+    bridge_body = '{"ok":false,"error":"Tasker could not perform the requested task."}';
+}</Str><Str sr="arg1" ve="3"></Str><Int sr="arg2" val="1"/><Int sr="arg3" val="10"/></Action>
+    <Action sr="act29" ve="7"><code>38</code></Action>
+    <Action sr="act30" ve="7"><code>38</code></Action>
+    <Action sr="act31" ve="7"><code>38</code></Action>
+    <Action sr="act32" ve="7"><code>380</code><se>false</se><Bundle sr="arg0"><Vals sr="val"><net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr="" /&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES><net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type></Vals></Bundle><Str sr="arg1" ve="3">%http_request_id</Str><Str sr="arg2" ve="3">%bridge_status</Str><Str sr="arg3" ve="3"></Str><Int sr="arg4" val="0"/><Str sr="arg5" ve="3">%bridge_body</Str><Str sr="arg6" ve="3">application/json</Str><Str sr="arg7" ve="3"></Str><Int sr="arg8" val="0"/><Str sr="arg9" ve="3"></Str></Action>
   </Task>
   <Task sr="task9002">
     <cdate>1795910400000</cdate><edate>1795910400000</edate><id>9002</id><nme>ioBroker Setup</nme><pri>10</pri>

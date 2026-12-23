@@ -30,7 +30,7 @@ void prepareRequest() throws Exception {
         }
         int handlerVersion = active == null ? 0 : active.getInt("version");
         JSONObject hello = new JSONObject().put("ok", true).put("deviceId", id)
-            .put("protocolVersion", 1).put("projectVersion", project)
+            .put("protocolVersion", 1).put("projectVersion", projectRevision)
             .put("handlerVersion", handlerVersion)
             .put("highestHandlerVersion", storage.optInt("highest", handlerVersion));
         try {

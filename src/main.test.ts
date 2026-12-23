@@ -7,16 +7,21 @@ import { runInNewContext } from 'node:vm';
 import project from '../tasker/project.json';
 import { hasNewerTaskerApp, parseDirectReleases } from './lib/app-updates';
 import { getAdapterHelp } from './lib/help';
-import { needsProjectReimport, projectNotice, taskerProjectVersion } from './lib/project';
-import { deviceUrl, loadRelease, type Hello } from './lib/protocol';
+import {
+    handlerIncludesCurrentProject,
+    needsProjectReimport,
+    projectNotice,
+    taskerProjectVersion,
+} from './lib/project';
+import { deviceUrl, loadRelease, maxTaskParameterLength, type Hello } from './lib/protocol';
 
 const directory = join(__dirname, '..', 'tasker');
 const authorize = readFileSync(join(directory, 'authorize.js'), 'utf8');
 const projectXml = readFileSync(join(__dirname, '..', 'admin', 'Tasker.prj.xml'), 'utf8');
 const handlerTemplate = readFileSync(join(directory, 'handler.js'), 'utf8');
-const handlerFor = (legacy: boolean): string =>
+const handlerFor = (legacy: boolean, xml = projectXml): string =>
     handlerTemplate
-        .replace("'@@TASKER_PROJECT_XML_TEXT@@'", () => JSON.stringify(projectXml))
+        .replace("'@@TASKER_PROJECT_XML_TEXT@@'", () => JSON.stringify(xml))
         .replace("'@@TASKER_LEGACY_PROJECT@@'", JSON.stringify(String(legacy)));
 const handler = handlerFor(false);
 const reply = readFileSync(join(directory, 'reply.js'), 'utf8');
@@ -49,6 +54,37 @@ describe('Phone requests', () => {
             runInNewContext(authorize, context);
             assert.equal(Reflect.get(context, 'bridge_route'), 'respond');
             assert.equal(Reflect.get(context, 'bridge_status'), '401');
+        }
+    });
+
+    it('sets only the supplied Tasker parameters and rejects invalid values', () => {
+        const par1 = '  Tür 🔔 & < >\n"quoted"  ';
+        for (const [parameters, mode, first, second] of [
+            [{}, 'none', '', ''],
+            [{ par1 }, '1', par1, ''],
+            [{ par1: '', par2: '0' }, '2', '', '0'],
+            [{ par1, par2: ' ' }, '12', par1, ' '],
+            [{ par1: 1 }, 'none', '', ''],
+            [{ par2: null }, 'none', '', ''],
+            [{ par1: 'x'.repeat(maxTaskParameterLength + 1) }, 'none', '', ''],
+        ] as const) {
+            const raw = JSON.stringify({ op: 'run', task: 'Show notification', ...parameters });
+            const context = {
+                global: () => token,
+                http_request_body: raw,
+                http_request_headers: [`Authorization: Bearer ${token}`],
+            };
+            runInNewContext(authorize, context);
+            const invalid = Object.values(parameters).some(
+                value => typeof value !== 'string' || value.length > maxTaskParameterLength,
+            );
+            assert.equal(Reflect.get(context, 'bridge_route'), invalid ? 'respond' : 'prepare');
+            if (invalid) {
+                assert.equal(Reflect.get(context, 'bridge_status'), '400');
+            }
+            assert.equal(Reflect.get(context, 'bridge_parameters'), mode);
+            assert.equal(Reflect.get(context, 'bridge_par1'), first);
+            assert.equal(Reflect.get(context, 'bridge_par2'), second);
         }
     });
 
@@ -324,13 +360,27 @@ describe('Phone requests', () => {
 describe('Tasker releases', () => {
     it('loads the signed package and rejects any modified signature or script', () => {
         const release = loadRelease(directory);
-        assert.equal(release.version, project.handlerVersion);
-        assert.equal(release.minProjectVersion, project.minProjectVersionForHandler);
-        assert.equal(Buffer.from(release.script, 'base64').toString('utf8'), handler);
         const legacy = loadRelease(directory, 'legacy');
-        assert.equal(legacy.version, project.legacyHandlerVersion);
+        const embeddedXmlLiteral = /encodeBase64\(("(?:[^"\\]|\\.)*")\)/.exec(
+            Buffer.from(release.script, 'base64').toString('utf8'),
+        )?.[1];
+        assert(embeddedXmlLiteral);
+        const embeddedXml = JSON.parse(embeddedXmlLiteral) as string;
+        if (handlerIncludesCurrentProject(release, 'current')) {
+            assert.equal(embeddedXml, projectXml);
+            assert(handlerIncludesCurrentProject(legacy, 'legacy'));
+        } else {
+            assert(release.version < project.legacyHandlerVersion);
+            assert(legacy.version < release.version);
+            const embeddedProjectRevision = Number(
+                /int projectRevision = (\d+);/.exec(embeddedXml)?.[1] ?? /int project = (\d+);/.exec(embeddedXml)?.[1],
+            );
+            assert(embeddedProjectRevision < taskerProjectVersion);
+        }
+        assert.equal(release.minProjectVersion, project.minProjectVersionForHandler);
         assert.equal(legacy.minProjectVersion, 1);
-        assert.equal(Buffer.from(legacy.script, 'base64').toString('utf8'), handlerFor(true));
+        assert.equal(Buffer.from(release.script, 'base64').toString('utf8'), handlerFor(false, embeddedXml));
+        assert.equal(Buffer.from(legacy.script, 'base64').toString('utf8'), handlerFor(true, embeddedXml));
         for (const { manifest, signature, script } of [release, legacy]) {
             assert(Buffer.byteLength(JSON.stringify({ manifest, signature, script, op: 'update' })) < 65_536);
         }

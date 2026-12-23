@@ -11,6 +11,9 @@ var handler_status = '500';
 var handler_body = '';
 var handler_task = '';
 var bridge_run = '0';
+var bridge_parameters = 'none';
+var bridge_par1 = '';
+var bridge_par2 = '';
 
 function rejectRequest(status, error) {
     bridge_status = String(status);
@@ -41,6 +44,10 @@ function authorized(token) {
     return difference === 0;
 }
 
+function validParameter(value) {
+    return value === undefined || (typeof value === 'string' && value.length <= 4096);
+}
+
 function readRequest() {
     var token = String(global('IoBrokerToken') || '');
     if (!/^[0-9a-f]{64}$/.test(token)) {
@@ -61,6 +68,16 @@ function readRequest() {
         if (!request || !['hello', 'update', 'listTasks', 'status', 'run'].includes(request.op)) {
             rejectRequest(400, 'Unknown operation.');
             return;
+        }
+        if (request.op === 'run') {
+            if (!validParameter(request.par1) || !validParameter(request.par2)) {
+                rejectRequest(400, 'Invalid Tasker task parameters.');
+                return;
+            }
+            bridge_par1 = request.par1 || '';
+            bridge_par2 = request.par2 || '';
+            var parameters = (bridge_par1 ? '1' : '') + (bridge_par2 ? '2' : '');
+            bridge_parameters = parameters || 'none';
         }
         bridge_request = raw;
         bridge_route = 'prepare';
