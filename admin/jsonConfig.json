@@ -26,6 +26,19 @@
                     "lg": 6,
                     "xl": 6
                 },
+                "phoneReceiverPort": {
+                    "type": "number",
+                    "label": "Phone receiver port (0 disables it)",
+                    "min": 0,
+                    "max": 65535,
+                    "sm": 6
+                },
+                "_outboundProject": {
+                    "type": "staticLink",
+                    "label": "Download the Tasker outbound project",
+                    "href": "/adapter/tasker/TaskerOutbound.prj.xml",
+                    "newLine": true
+                },
                 "_project": {
                     "type": "staticLink",
                     "label": "Download the Tasker project",

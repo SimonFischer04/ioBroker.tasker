@@ -72,6 +72,15 @@ The adapter advertises `common.supportedMessages.help` for clients using ioBroke
 sendTo('tasker.0', 'help', {}, response => log(response.help));
 ```
 
+## Send phone events
+
+1. In the adapter's **Settings**, set a **Phone receiver port**, for example `8183`. The receiver is disabled at port `0`. Use it on your trusted LAN or VPN.
+2. On the paired device's card, open **Phone events** and enter one definition per line, such as `battery:number`, `car_connected:boolean` or `mode:string`. Event names use lowercase letters, digits, underscores and hyphens and start with a letter.
+3. Import [TaskerOutbound.prj.xml](admin/TaskerOutbound.prj.xml) into Tasker. Set the Tasker global `%IoBrokerReceiver` to the adapter's HTTP address, such as `http://192.168.1.10:8183`. The task uses the identity and token saved by **ioBroker Setup**.
+4. From a Tasker profile, use **Perform Task** to call **ioBroker Send Event**. Pass the event name in `%par1` and a JSON value in `%par2`. For `battery:number`, pass `battery` and `%BATT`. A string uses JSON quotes, such as `"charging"`.
+
+The adapter writes the value to `tasker.0.devices.<deviceId>.events.<eventName>` with `ack: true`. Use a trigger that fires on updates if repeated reports with the same value should run your automation. To publish from a custom Tasker task, POST `{"event":"battery","value":42}` to `/iobroker/<deviceId>/events` with the device's bearer token. A successful publish returns HTTP 204.
+
 ## Updates
 
 - **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. After a rollback, the adapter waits for a signed revision newer than the highest revision Tasker has installed.
@@ -95,6 +104,8 @@ npm test
 npm run build
 npm run test:integration
 ```
+
+After changing the outbound Tasker task, regenerate `admin/TaskerOutbound.prj.xml` with `npm run build:phone:outbound`.
 
 For changes to the handler or its minimum project version, increase both handler revisions in `tasker/project.json`. Set `legacyHandlerVersion` above the previous `handlerVersion`, then set `handlerVersion` above `legacyHandlerVersion`. For changes to the importable Tasker project, increase `version` in the same file. Run `npm run build:phone -- /path/to/release-private.pem` and commit the regenerated `tasker/handler-release.json` and any changes to `admin/Tasker.prj.xml`. PR tests verify the checked-in bundle's signatures, source and revision metadata using the public key. Store the private key outside the repository.
 

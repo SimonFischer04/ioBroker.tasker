@@ -2,5 +2,7 @@
     "Devices": "设备",
     "Settings": "设置",
     "Status interval (seconds)": "状态刷新间隔（秒）",
-    "Download the Tasker project": "下载 Tasker 项目"
+    "Download the Tasker project": "下载 Tasker 项目",
+    "Phone receiver port (0 disables it)": "手机事件接收端口（0 为禁用）",
+    "Download the Tasker outbound project": "下载用于发送事件的 Tasker 项目"
 }

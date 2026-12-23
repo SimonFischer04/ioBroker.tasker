@@ -51,6 +51,7 @@
     "io-package.json",
     "LICENSE",
     "admin/Tasker.prj.xml",
+    "admin/TaskerOutbound.prj.xml",
     "tasker/project.json",
     "tasker/handler-release.json",
     "tasker/release-public.pem"
@@ -72,7 +73,8 @@
     "translate": "translate-adapter",
     "release": "release-script",
     "dev-server": "dev-server",
-    "build:phone": "node scripts/build-phone.mjs"
+    "build:phone": "node scripts/build-phone.mjs",
+    "build:phone:outbound": "node scripts/build-phone-outbound.mjs"
   },
   "nyc": {
     "include": [
