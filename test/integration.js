@@ -49,7 +49,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         for await (const chunk of request) {
             chunks.push(chunk);
         }
-        const { op, manifest, signature, script, task, saveProject, par1, par2 } = JSON.parse(
+        const { op, manifest, signature, script, task, saveProject, par1, par2, returnValue } = JSON.parse(
             Buffer.concat(chunks).toString(),
         );
         if (
@@ -135,6 +135,9 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                 }
                 device.calls.push(task);
                 device.runParameters.push({ par1, par2 });
+                if (returnValue === true) {
+                    result.value = '42';
+                }
                 break;
             default:
                 throw new Error(`Unexpected Tasker operation ${op}`);
@@ -551,16 +554,23 @@ tests.integration(path.join(__dirname, '..'), {
                 direct.offline = false;
 
                 const parameters = { par1: 'Tür geöffnet 🎵', par2: '10 minutes\n& counting' };
-                direct.projectVersion = taskerProjectVersion - 1;
+                direct.projectVersion = 2;
                 const outdated = await runTask(direct, notificationTask, parameters);
                 assert.equal(outdated.ok, false);
                 assert.match(outdated.error, /Import Tasker project v3 to pass task parameters/);
                 assert.deepEqual(direct.calls, []);
+                direct.projectVersion = 3;
+                const outdatedReturn = await runTask(direct, notificationTask, { returnValue: true });
+                assert.equal(outdatedReturn.ok, false);
+                assert.match(outdatedReturn.error, /Import Tasker project v4 to receive task return values/);
                 direct.projectVersion = taskerProjectVersion;
                 const invalidParameters = await runTask(direct, notificationTask, { par1: 42 });
                 assert.equal(invalidParameters.ok, false);
                 assert.match(invalidParameters.error, /par1 and par2 must be strings/);
-                assert.deepEqual(await runTask(direct, notificationTask, parameters), { ok: true });
+                assert.deepEqual(await runTask(direct, notificationTask, { ...parameters, returnValue: true }), {
+                    ok: true,
+                    value: '42',
+                });
                 assert.deepEqual(direct.runParameters, [parameters]);
                 assert.deepEqual(direct.calls, [notificationTask]);
                 const missing = await runTask(direct, calendarTask);

@@ -4,6 +4,7 @@ import { protocolVersion, type Hello, type Release, type ReleaseVariant } from '
 export const taskerProjectVersion = project.version;
 export const minProjectVersionForTasks = project.minProjectVersionForTasks;
 export const minProjectVersionForParameters = project.minProjectVersionForParameters;
+export const minProjectVersionForReturns = project.minProjectVersionForReturns;
 export const taskerProjectDownloadUrl = '/adapter/tasker/Tasker.prj.xml';
 export type ProjectNotice = '' | 'update' | 'appUpdates' | 'handler' | 'protocol' | 'adapter';
 

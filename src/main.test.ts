@@ -355,6 +355,25 @@ describe('Phone requests', () => {
             assert.equal(JSON.parse(context.bridge_body).ok, err !== '1');
         }
     });
+
+    it('includes only requested task returns and rejects oversized values', () => {
+        for (const [returnValue, value, status, expected] of [
+            [true, '0', '200', { ok: true, value: '0' }],
+            [true, undefined, '200', { ok: true }],
+            [false, 'secret', '200', { ok: true }],
+            [true, 'x'.repeat(4097), '422', { ok: false, error: 'Tasker return value exceeds 4096 characters.' }],
+        ] as const) {
+            const context = {
+                bridge_status: '200',
+                bridge_body: '{"ok":true}',
+                bridge_request: JSON.stringify({ returnValue }),
+                bridge_result: value,
+            };
+            runInNewContext(reply, context);
+            assert.equal(context.bridge_status, status);
+            assert.deepEqual(JSON.parse(context.bridge_body), expected);
+        }
+    });
 });
 
 describe('Tasker releases', () => {

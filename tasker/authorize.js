@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unused-vars -- Tasker exports declared locals. */
 /* global http_request_body, http_request_headers */
+// Third v2 task-list marker for older signed handlers. See storage.java.
+// int project = 2;
 var bridge_route = 'respond';
 var bridge_status = '500';
 var bridge_body = '{"ok":false,"error":"Tasker bridge did not respond"}';
