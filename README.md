@@ -32,9 +32,9 @@ Control Android devices with Tasker over the local network. One ioBroker instanc
 
 The bearer token authorizes commands at the Tasker endpoint. The Device Manager selection controls which task buttons ioBroker exposes.
 
-Devices using Tasker project v1 need a one-time import of v2 to use arbitrary task names. See [Updates](#updates) for the import steps.
+Devices using Tasker project v1 need a one-time import of v2 or newer to use arbitrary task names. See [Updates](#updates) for the import steps.
 
-**Send to phone** uses the installed signed handler to save the bundled XML in Android's **Downloads**. It works with project v1 and v2 once the compatible handler has been installed through **Handler update**. Tasker needs file access to Downloads. On storage that does not support hard links, Tasker saves the XML in its own folder under Downloads. ioBroker reports the path so you can select the file when importing the project in Tasker.
+**Send to phone** uses the installed signed handler to save the bundled XML in Android's **Downloads**. It is available when the installed handler contains the current XML. Use **Handler update** when offered, or download the XML from the project dialog. Tasker needs file access to Downloads. On storage that does not support hard links, Tasker saves the XML in its own folder under Downloads. ioBroker reports the path so you can select the file when importing the project in Tasker.
 
 ## Data points
 
@@ -60,6 +60,19 @@ Use the device UUID from `tasker.0.devices.<deviceId>` and the task's name in Ta
 
 ```javascript
 sendTo('tasker.0', 'runTask', { deviceId, task: 'Play music' }, result => {
+    if (!result.ok) log(result.error, 'warn');
+});
+```
+
+With Tasker project v3 or newer, pass optional `par1` and `par2` strings to set `%par1` and `%par2` in the called task. Each accepts up to 4,096 characters. Omit an argument or pass an empty string to leave that parameter unset. Import the [updated project](#replace-the-tasker-project) before using parameters on an existing device.
+
+```javascript
+sendTo('tasker.0', 'runTask', {
+    deviceId,
+    task: 'Show notification',
+    par1: 'Garage door',
+    par2: 'The door has been open for 10 minutes.',
+}, result => {
     if (!result.ok) log(result.error, 'warn');
 });
 ```
@@ -96,7 +109,7 @@ npm run build
 npm run test:integration
 ```
 
-For changes to the handler or its minimum project version, increase both handler revisions in `tasker/project.json`. Set `legacyHandlerVersion` above the previous `handlerVersion`, then set `handlerVersion` above `legacyHandlerVersion`. For changes to the importable Tasker project, increase `version` in the same file. Run `npm run build:phone -- /path/to/release-private.pem` and commit the regenerated `tasker/handler-release.json` and any changes to `admin/Tasker.prj.xml`. PR tests verify the checked-in bundle's signatures, source and revision metadata using the public key. Store the private key outside the repository.
+For changes to the signed handler, including its embedded project XML, increase both handler revisions in `tasker/project.json`. Set `legacyHandlerVersion` above the previous `handlerVersion`, then set `handlerVersion` above `legacyHandlerVersion`. For changes to the importable Tasker project, also increase `version` in the same file. Use `npm run build:phone -- --project-only` to regenerate `admin/Tasker.prj.xml` with the checked-in public key. The release workflow signs the current handler and XML. If you have the release private key, `npm run build:phone -- /path/to/release-private.pem` also regenerates the signed bundle locally. Store the private key outside the repository.
 
 To rotate the signing key, increase both versions and run `npm run build:phone -- /path/to/new-key.pem <handlerVersion> --new-project-key`. Commit the updated public key and generated files. Devices need to reimport the project that pins the new key.
 

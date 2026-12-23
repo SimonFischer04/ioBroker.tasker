@@ -13,6 +13,17 @@ export interface Endpoint {
     token: string;
 }
 
+export interface TaskParameters {
+    par1?: string;
+    par2?: string;
+}
+
+export const maxTaskParameterLength = 4096;
+
+export function isTaskParameter(value: unknown): value is string | undefined {
+    return value === undefined || (typeof value === 'string' && value.length <= maxTaskParameterLength);
+}
+
 export interface TaskerApp {
     version: string;
     edition: 'direct' | 'play' | 'unknown';
@@ -248,7 +259,7 @@ export class TaskerClient {
         return projectPath;
     }
 
-    async run(task: string): Promise<void> {
-        await this.request('run', { task }, 35_000);
+    async run(task: string, { par1, par2 }: TaskParameters = {}): Promise<void> {
+        await this.request('run', { task, par1: par1 || undefined, par2: par2 || undefined }, 35_000);
     }
 }

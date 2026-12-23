@@ -9,6 +9,7 @@ const handlerFile = 'tasker/handler-release.json';
 const publicKeyFile = 'tasker/release-public.pem';
 const [keyPath, versionArg, ...flags] = process.argv.slice(2);
 const releaseBuild = keyPath === '--release' && versionArg === undefined;
+const projectOnly = keyPath === '--project-only' && versionArg === undefined;
 const replacingKey = flags.length === 1 && flags[0] === '--new-project-key';
 const project = JSON.parse(read('tasker/project.json'));
 const handlerVersion = versionArg === undefined ? project.handlerVersion : Number(versionArg);
@@ -17,12 +18,13 @@ const positiveRevision = value => Number.isSafeInteger(value) && value >= 1 && v
 if (
     !keyPath ||
     (keyPath === '--release' && !releaseBuild) ||
+    (keyPath === '--project-only' && !projectOnly) ||
     (versionArg !== undefined && !/^[1-9]\d*$/.test(versionArg)) ||
     !positiveRevision(handlerVersion) ||
     (flags.length && !replacingKey)
 ) {
     throw new Error(
-        'Usage: npm run build:phone -- <RSA private key PEM> [handler version] [--new-project-key], or npm run build:phone -- --release',
+        'Usage: npm run build:phone -- <RSA private key PEM> [handler version] [--new-project-key], --release, or --project-only',
     );
 }
 if (
@@ -30,9 +32,12 @@ if (
     !positiveRevision(project.legacyHandlerVersion) ||
     project.legacyHandlerVersion >= handlerVersion ||
     project.minProjectVersionForHandler <= 1 ||
-    ![project.appUpdatesSince, project.minProjectVersionForHandler, project.minProjectVersionForTasks].every(
-        value => positiveRevision(value) && value <= project.version,
-    )
+    ![
+        project.appUpdatesSince,
+        project.minProjectVersionForHandler,
+        project.minProjectVersionForTasks,
+        project.minProjectVersionForParameters,
+    ].every(value => positiveRevision(value) && value <= project.version)
 ) {
     throw new Error('Invalid Tasker project revision metadata.');
 }
@@ -52,13 +57,13 @@ if (releaseBuild) {
     } catch {
         throw new Error('TASKER_RELEASE_PRIVATE_KEY must contain a valid private key in PEM format.');
     }
-} else {
+} else if (!projectOnly) {
     key = createPrivateKey(readFileSync(keyPath));
 }
-if (key.asymmetricKeyType !== 'rsa' || key.asymmetricKeyDetails.modulusLength < 2048) {
+const publicKey = key ? createPublicKey(key) : createPublicKey(readFileSync(file(publicKeyFile)));
+if (publicKey.asymmetricKeyType !== 'rsa' || publicKey.asymmetricKeyDetails.modulusLength < 2048) {
     throw new Error('Use an RSA release key with at least 2048 bits.');
 }
-const publicKey = createPublicKey(key);
 const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
 const publicDer = publicKey.export({ type: 'spki', format: 'der' });
 const keyId = createHash('sha256').update(publicDer).digest('hex').slice(0, 20);
@@ -94,23 +99,29 @@ const storage = read('tasker/storage.java')
 const prepare = java(`${storage}\n\n${read('tasker/prepare.java')}`);
 const complete = java(`${storage}\n\n${read('tasker/complete.java')}`);
 const execute = action(131, [string(0, '%bridge_file'), string(1), int(2, 1), int(3, 10)], { continueOnError: true });
-const performTask = action(
-    130,
-    [
-        string(0, '%handler_task'),
-        int(1, '%priority+1'),
-        string(2),
-        string(3),
-        string(4),
-        int(5, 0),
-        int(6, 0),
-        string(7),
-        int(8, 0),
-        int(9, 0),
-        int(10, 0),
-    ],
-    { continueOnError: true },
-);
+const performTask = (mode, par1, par2) =>
+    block(
+        '%bridge_parameters',
+        mode,
+        action(
+            130,
+            [
+                string(0, '%handler_task'),
+                int(1, '%priority+1'),
+                string(2, par1),
+                string(3, par2),
+                string(4),
+                int(5, 0),
+                int(6, 0),
+                string(7),
+                int(8, 0),
+                int(9, 0),
+                int(10, 0),
+            ],
+            { continueOnError: true },
+        ),
+        js(read('tasker/reply.js')),
+    );
 const sendResponse = action(
     380,
     [
@@ -141,8 +152,11 @@ const dispatch = [
             '%bridge_run',
             '1',
             action(549, [string(0, '%err'), int(1, 0), int(2, 1), int(3, 0)]),
-            performTask,
-            js(read('tasker/reply.js')),
+            // Tasker leaves an unset variable reference as text. Use blank fields for omitted parameters.
+            ...performTask('none', '', ''),
+            ...performTask('1', '%bridge_par1', ''),
+            ...performTask('2', '', '%bridge_par2'),
+            ...performTask('12', '%bridge_par1', '%bridge_par2'),
         ),
     ),
     sendResponse,
@@ -189,10 +203,17 @@ if (releaseBuild) {
     }
 } else if (existsSync(file(projectFile))) {
     const previousXml = readFileSync(file(projectFile), 'utf8');
-    const previousProject = Number(/int project = (\d+);/.exec(previousXml)?.[1] ?? 0);
+    const previousProject = Number(
+        /int projectRevision = (\d+);/.exec(previousXml)?.[1] ?? /int project = (\d+);/.exec(previousXml)?.[1] ?? 0,
+    );
     if (previousProject > project.version || (previousProject === project.version && previousXml !== xml)) {
         throw new Error('Increase the Tasker project revision before changing the importable XML.');
     }
+}
+
+if (projectOnly) {
+    writeFileSync(file(projectFile), xml);
+    process.exit(0);
 }
 
 function renderHandler(source, readProject, legacy = false) {

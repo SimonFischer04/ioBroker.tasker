@@ -13,7 +13,9 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import org.json.JSONObject;
 
-int project = @@PROJECT_VERSION@@;
+// The signed handler reads this marker to select the v2 task-list rules.
+// int project = 2;
+int projectRevision = @@PROJECT_VERSION@@;
 byte[] keyBytes = Base64.decode("@@PUBLIC_KEY@@", Base64.DEFAULT);
 File files = context.getFilesDir();
 AtomicFile handlerStore = new AtomicFile(new File(files, "iobroker-handler-@@KEY_ID@@.json"));
@@ -58,7 +60,7 @@ JSONObject verifiedPackage(JSONObject body) throws Exception {
     JSONObject meta = new JSONObject(manifest);
     int revision = meta.getInt("version");
     int minProject = meta.getInt("minProjectVersion");
-    if (meta.getInt("protocolVersion") != 1 || revision < 1 || minProject < 1 || minProject > project
+    if (meta.getInt("protocolVersion") != 1 || revision < 1 || minProject < 1 || minProject > projectRevision
             || script.length < 1 || script.length > 65536 || meta.getInt("size") != script.length
             || !hex(MessageDigest.getInstance("SHA-256").digest(script)).equals(meta.getString("sha256"))) {
         throw new IllegalArgumentException("Invalid handler manifest");
