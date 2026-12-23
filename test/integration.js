@@ -64,7 +64,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
             case 'hello':
                 device.helloRequests++;
                 Object.assign(result, {
-                    deviceId,
+                    deviceId: device.reportedId ?? deviceId,
                     projectVersion: device.projectVersion,
                     protocolVersion: 1,
                     handlerVersion: device.handlerVersion,
@@ -381,6 +381,38 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(await value(direct, 'events.battery'), 42);
                 assert.equal((await state(direct, 'events.car_connected')).ack, true);
                 assert.equal(await value(direct, 'events.car_connected'), false);
+
+                const checkIn = (body = {}, bearer = token) =>
+                    fetch(`http://127.0.0.1:${phoneReceiverPort}/iobroker/${direct.deviceId}/check-in`, {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `Bearer ${bearer}`,
+                            'Content-Type': 'application/json',
+                            'X-Forwarded-For': '192.0.2.1',
+                        },
+                        body: JSON.stringify(body),
+                    });
+                assert.equal((await checkIn()).status, 403);
+                const addressForm = await deviceAction(direct, 'settings');
+                assert.equal(addressForm.type, 'form');
+                const savedAddress = await progress(addressForm, {
+                    data: { name: 'Mi 8', host: 'localhost', port: direct.port, recoverAddress: true },
+                });
+                assert.equal(savedAddress.result?.refresh, 'devices');
+                const directObject = () => harness.objects.getObjectAsync(fullId(direct));
+                assert.equal((await directObject()).native.host, 'localhost');
+                assert.equal((await checkIn({}, 'cd'.repeat(32))).status, 401);
+                assert.equal((await checkIn({ host: '192.0.2.1' })).status, 400);
+                direct.reportedId = tablet.deviceId;
+                assert.equal((await checkIn()).status, 409);
+                assert.equal((await directObject()).native.host, 'localhost');
+                direct.reportedId = undefined;
+                assert.equal((await checkIn()).status, 204);
+                const recovered = await directObject();
+                assert.equal(recovered.native.host, '127.0.0.1');
+                assert.equal(recovered.native.port, direct.port);
+                assert.equal(recovered.native.recoverAddress, true);
+                assert.equal((await checkIn()).status, 204);
 
                 await until(
                     async () => (await value(tablet, 'info.projectReimportRequired')) === true,

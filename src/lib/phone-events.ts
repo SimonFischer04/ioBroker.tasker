@@ -43,6 +43,8 @@ export function matchesPhoneToken(expected: string, provided: string): boolean {
 export interface PhoneRequest {
     deviceId: string;
     token: string;
+    action: 'events' | 'check-in';
+    remoteAddress?: string;
     body: unknown;
 }
 
@@ -55,7 +57,7 @@ async function receive(
     response: ServerResponse,
     publish: (message: PhoneRequest) => Promise<number>,
 ): Promise<void> {
-    const match = /^\/iobroker\/([^/]+)\/events$/.exec(request.url ?? '');
+    const match = /^\/iobroker\/([^/]+)\/(events|check-in)$/.exec(request.url ?? '');
     if (!match || !deviceIdPattern.test(match[1])) {
         reply(response, 404);
         return;
@@ -86,7 +88,16 @@ async function receive(
         reply(response, 400);
         return;
     }
-    reply(response, await publish({ deviceId: match[1], token, body }));
+    reply(
+        response,
+        await publish({
+            deviceId: match[1],
+            token,
+            action: match[2] === 'check-in' ? 'check-in' : 'events',
+            remoteAddress: request.socket.remoteAddress,
+            body,
+        }),
+    );
 }
 
 export function createPhoneReceiver(publish: (message: PhoneRequest) => Promise<number>): Server {

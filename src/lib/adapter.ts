@@ -1,5 +1,6 @@
 import * as utils from '@iobroker/adapter-core';
 import type { Server } from 'node:http';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {} from './adapter-config';
@@ -39,6 +40,7 @@ type DeviceSettings = {
     enabled: boolean;
     tasks: string[];
     events: EventDefinition[];
+    recoverAddress: boolean;
 };
 
 type Device = {
@@ -216,7 +218,7 @@ export class Tasker extends utils.Adapter {
     }
 
     private restoreDevice(id: string, object: ioBroker.AdapterScopedObject): Device {
-        const { host, port, encryptedToken, enabled, tasks, phoneEvents } = object.native;
+        const { host, port, encryptedToken, enabled, tasks, phoneEvents, recoverAddress } = object.native;
         if (typeof host !== 'string' || typeof port !== 'number' || typeof encryptedToken !== 'string') {
             throw new Error('Invalid stored device address.');
         }
@@ -228,6 +230,7 @@ export class Tasker extends utils.Adapter {
             enabled: enabled !== false,
             tasks: Array.isArray(tasks) ? tasks.filter(isTaskName) : [],
             events: typeof phoneEvents === 'string' ? parseEventDefinitions(phoneEvents) : [],
+            recoverAddress: recoverAddress === true,
         });
     }
 
@@ -324,6 +327,7 @@ export class Tasker extends utils.Adapter {
                 enabled: settings.enabled,
                 tasks: settings.tasks,
                 phoneEvents: formatEventDefinitions(settings.events),
+                recoverAddress: settings.recoverAddress,
             },
         });
     }
@@ -339,7 +343,13 @@ export class Tasker extends utils.Adapter {
         if (this.devices.has(id) || this.adding.has(id)) {
             throw new Error('This Tasker device is already configured.');
         }
-        const device = this.makeDevice(id, endpoint, { name, enabled: true, tasks: [], events: [] });
+        const device = this.makeDevice(id, endpoint, {
+            name,
+            enabled: true,
+            tasks: [],
+            events: [],
+            recoverAddress: false,
+        });
         this.adding.add(id);
         try {
             await this.saveDevice(device);
@@ -356,19 +366,23 @@ export class Tasker extends utils.Adapter {
         }
     }
 
-    async editDevice(id: string, endpoint: Endpoint, name: string): Promise<void> {
+    private async verifyEndpoint(device: Device, endpoint: Endpoint): Promise<void> {
+        const hello = await new TaskerClient(endpoint, device.abort.signal).hello();
+        if (hello.deviceId !== device.id) {
+            throw new Error('This address belongs to a different Tasker device.');
+        }
+        this.validateProtocol(hello);
+    }
+
+    async editDevice(id: string, endpoint: Endpoint, name: string, recoverAddress: boolean): Promise<void> {
         const device = this.getDevice(id);
         await this.enqueue(device, async () => {
             const next = { ...endpoint, token: endpoint.token || device.endpoint.token };
             const old = device.endpoint;
             if (old.host !== next.host || old.port !== next.port || old.token !== next.token) {
-                const hello = await new TaskerClient(next, device.abort.signal).hello();
-                if (hello.deviceId !== id) {
-                    throw new Error('This address belongs to a different Tasker device.');
-                }
-                this.validateProtocol(hello);
+                await this.verifyEndpoint(device, next);
             }
-            const settings = { ...device.settings, name };
+            const settings = { ...device.settings, name, recoverAddress };
             await this.saveDevice({ ...device, endpoint: next, settings });
             device.endpoint = next;
             device.settings = settings;
@@ -530,44 +544,80 @@ export class Tasker extends utils.Adapter {
             this.log.error('Phone receiver port must be between 1 and 65535, or 0 to disable the receiver.');
             return;
         }
-        const server = createPhoneReceiver(request => this.receivePhoneEvent(request));
+        const server = createPhoneReceiver(request => this.receivePhoneRequest(request));
         this.phoneReceiver = server;
         server.on('error', error => this.log.error(`Phone receiver: ${errorMessage(error)}`));
         server.listen(port);
     }
 
-    private async receivePhoneEvent({ deviceId, token, body }: PhoneRequest): Promise<number> {
+    private async receivePhoneRequest({ deviceId, token, action, remoteAddress, body }: PhoneRequest): Promise<number> {
         const device = this.devices.get(deviceId);
         if (!device?.settings.enabled || !matchesPhoneToken(device.endpoint.token, token)) {
             return 401;
         }
-        if (!isRecord(body) || typeof body.event !== 'string') {
+        if (!isRecord(body)) {
             return 400;
         }
-        const { event, value } = body;
         return this.enqueue(device, async () => {
             if (!device.settings.enabled || !matchesPhoneToken(device.endpoint.token, token)) {
                 return 401;
             }
-            const definition = device.settings.events.find(entry => entry.id === event);
-            if (!definition) {
-                return 404;
-            }
-            if (
-                (typeof value !== 'string' && typeof value !== 'boolean' && typeof value !== 'number') ||
-                typeof value !== definition.type ||
-                (typeof value === 'number' && !Number.isFinite(value))
-            ) {
-                return 400;
-            }
-            const id = `${devicePath(device.id)}.events.${event}`;
-            const object = await this.getObjectAsync(id);
-            if (object?.type !== 'state' || object.common.type !== definition.type) {
-                return 503;
-            }
-            await this.setStateAsync(id, value, true);
-            return 204;
+            return action === 'check-in'
+                ? this.recoverDeviceAddress(device, remoteAddress, body)
+                : this.publishPhoneEvent(device, body);
         });
+    }
+
+    private async publishPhoneEvent(device: Device, { event, value }: Record<string, unknown>): Promise<number> {
+        if (typeof event !== 'string') {
+            return 400;
+        }
+        const definition = device.settings.events.find(entry => entry.id === event);
+        if (!definition) {
+            return 404;
+        }
+        if (
+            (typeof value !== 'string' && typeof value !== 'boolean' && typeof value !== 'number') ||
+            typeof value !== definition.type ||
+            (typeof value === 'number' && !Number.isFinite(value))
+        ) {
+            return 400;
+        }
+        const id = `${devicePath(device.id)}.events.${event}`;
+        const object = await this.getObjectAsync(id);
+        if (object?.type !== 'state' || object.common.type !== definition.type) {
+            return 503;
+        }
+        await this.setStateAsync(id, value, true);
+        return 204;
+    }
+
+    private async recoverDeviceAddress(
+        device: Device,
+        peer: string | undefined,
+        body: Record<string, unknown>,
+    ): Promise<number> {
+        if (!device.settings.recoverAddress) {
+            return 403;
+        }
+        if (!peer || !isIP(peer) || Object.keys(body).length !== 0) {
+            return 400;
+        }
+        const host = peer.startsWith('::ffff:') && isIP(peer.slice(7)) === 4 ? peer.slice(7) : peer;
+        if (device.endpoint.host === host) {
+            return 204;
+        }
+        const endpoint = { ...device.endpoint, host };
+        try {
+            await this.verifyEndpoint(device, endpoint);
+        } catch {
+            return 409;
+        }
+        await this.saveDevice({ ...device, endpoint });
+        device.endpoint = endpoint;
+        this.log.info(`Updated the address of Tasker device ${JSON.stringify(device.settings.name)} to ${host}.`);
+        this.pollDevice(device);
+        return 204;
     }
 
     private async setStateObject(id: string, common: ioBroker.StateCommon): Promise<void> {
