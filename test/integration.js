@@ -420,6 +420,10 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal(recovered.native.host, '127.0.0.1');
                 assert.equal(recovered.native.port, direct.port);
                 assert.equal(recovered.native.recoverAddress, true);
+                direct.reportedId = tablet.deviceId;
+                assert.equal((await checkIn()).status, 409);
+                assert.equal((await directObject()).native.host, recovered.native.host);
+                direct.reportedId = undefined;
                 assert.equal((await checkIn()).status, 204);
 
                 await until(

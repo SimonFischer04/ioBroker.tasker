@@ -621,14 +621,14 @@ export class Tasker extends utils.Adapter {
             return 400;
         }
         const host = peer.startsWith('::ffff:') && isIP(peer.slice(7)) === 4 ? peer.slice(7) : peer;
-        if (device.endpoint.host === host) {
-            return 204;
-        }
         const endpoint = { ...device.endpoint, host };
         try {
             await this.verifyEndpoint(device, endpoint);
         } catch {
             return 409;
+        }
+        if (device.endpoint.host === host) {
+            return 204;
         }
         await this.saveDevice({ ...device, endpoint });
         device.endpoint = endpoint;
