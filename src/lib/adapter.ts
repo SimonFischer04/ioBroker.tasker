@@ -48,7 +48,7 @@ type Device = {
     endpoint: Endpoint;
     settings: DeviceSettings;
     online: boolean;
-    queue: Promise<void>;
+    queues: { commands: Promise<void>; events: Promise<void> };
     abort: AbortController;
     refreshing: boolean;
     handlerVersion?: number;
@@ -240,7 +240,7 @@ export class Tasker extends utils.Adapter {
             endpoint,
             settings,
             online: false,
-            queue: Promise.resolve(),
+            queues: { commands: Promise.resolve(), events: Promise.resolve() },
             abort: new AbortController(),
             refreshing: false,
         };
@@ -254,18 +254,26 @@ export class Tasker extends utils.Adapter {
         return device;
     }
 
-    private enqueue<T>(device: Device, operation: () => Promise<T>): Promise<T> {
-        const result = device.queue.then(() => {
+    private enqueue<T>(
+        device: Device,
+        operation: () => Promise<T>,
+        queue: keyof Device['queues'] = 'commands',
+    ): Promise<T> {
+        const result = device.queues[queue].then(() => {
             if (this.abort.signal.aborted || device.abort.signal.aborted) {
                 throw new Error('The Tasker device is no longer available.');
             }
             return operation();
         });
-        device.queue = result.then(
+        device.queues[queue] = result.then(
             () => undefined,
             () => undefined,
         );
         return result;
+    }
+
+    private enqueueDeviceChange<T>(device: Device, operation: () => Promise<T>): Promise<T> {
+        return this.enqueue(device, () => this.enqueue(device, operation, 'events'));
     }
 
     private client(device: Device): TaskerClient {
@@ -382,17 +390,23 @@ export class Tasker extends utils.Adapter {
             if (old.host !== next.host || old.port !== next.port || old.token !== next.token) {
                 await this.verifyEndpoint(device, next);
             }
-            const settings = { ...device.settings, name, recoverAddress };
-            await this.saveDevice({ ...device, endpoint: next, settings });
-            device.endpoint = next;
-            device.settings = settings;
+            await this.enqueue(
+                device,
+                async () => {
+                    const settings = { ...device.settings, name, recoverAddress };
+                    await this.saveDevice({ ...device, endpoint: next, settings });
+                    device.endpoint = next;
+                    device.settings = settings;
+                },
+                'events',
+            );
         });
         this.pollDevice(device);
     }
 
     async toggleDevice(id: string): Promise<void> {
         const device = this.getDevice(id);
-        await this.enqueue(device, async () => {
+        await this.enqueueDeviceChange(device, async () => {
             const settings = { ...device.settings, enabled: !device.settings.enabled };
             await this.saveDevice({ ...device, settings });
             device.settings = settings;
@@ -405,7 +419,7 @@ export class Tasker extends utils.Adapter {
 
     async removeDevice(id: string): Promise<void> {
         const device = this.getDevice(id);
-        await this.enqueue(device, async () => {
+        await this.enqueueDeviceChange(device, async () => {
             await this.delObjectAsync(devicePath(id), { recursive: true });
             device.abort.abort();
             this.devices.delete(id);
@@ -527,7 +541,7 @@ export class Tasker extends utils.Adapter {
     async configurePhoneEvents(id: string, input: string): Promise<void> {
         const events = parseEventDefinitions(input);
         const device = this.getDevice(id);
-        await this.enqueue(device, async () => {
+        await this.enqueueDeviceChange(device, async () => {
             const settings = { ...device.settings, events };
             await this.saveDevice({ ...device, settings });
             device.settings = settings;
@@ -558,14 +572,17 @@ export class Tasker extends utils.Adapter {
         if (!isRecord(body)) {
             return 400;
         }
-        return this.enqueue(device, async () => {
+        const checkIn = action === 'check-in';
+        const handle = async (): Promise<number> => {
             if (!device.settings.enabled || !matchesPhoneToken(device.endpoint.token, token)) {
                 return 401;
             }
-            return action === 'check-in'
+            return checkIn
                 ? this.recoverDeviceAddress(device, remoteAddress, body)
                 : this.publishPhoneEvent(device, body);
-        });
+        };
+        // A task can wait for its own event to be acknowledged before replying to ioBroker.
+        return this.enqueue(device, handle, checkIn ? 'commands' : 'events');
     }
 
     private async publishPhoneEvent(device: Device, { event, value }: Record<string, unknown>): Promise<number> {
@@ -1010,7 +1027,7 @@ export class Tasker extends utils.Adapter {
             for (const device of this.devices.values()) {
                 device.abort.abort();
             }
-            await Promise.allSettled([...this.devices.values()].map(device => device.queue));
+            await Promise.allSettled([...this.devices.values()].flatMap(device => Object.values(device.queues)));
             await Promise.allSettled([...this.devices.values()].map(device => this.setOnline(device, false)));
             await this.setStateAsync('info.connection', false, true);
         } finally {
