@@ -1,9 +1,18 @@
 import * as utils from '@iobroker/adapter-core';
+import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {} from './adapter-config';
 import { TaskerDeviceManagement } from './device-management';
 import { getAdapterHelp } from './help';
+import {
+    createPhoneReceiver,
+    formatEventDefinitions,
+    matchesPhoneToken,
+    parseEventDefinitions,
+    type EventDefinition,
+    type PhoneRequest,
+} from './phone-events';
 import { fetchDirectRelease, hasNewerTaskerApp, type TaskerAppRelease } from './app-updates';
 import {
     minProjectVersionForTasks,
@@ -29,6 +38,7 @@ type DeviceSettings = {
     name: string;
     enabled: boolean;
     tasks: string[];
+    events: EventDefinition[];
 };
 
 type Device = {
@@ -36,7 +46,7 @@ type Device = {
     endpoint: Endpoint;
     settings: DeviceSettings;
     online: boolean;
-    queue: Promise<void>;
+    queues: { commands: Promise<void>; events: Promise<void> };
     abort: AbortController;
     refreshing: boolean;
     handlerVersion?: number;
@@ -74,6 +84,7 @@ export class Tasker extends utils.Adapter {
     private initialization?: Promise<void>;
     private initialized = false;
     private timer?: ReturnType<Tasker['setInterval']>;
+    private phoneReceiver?: Server;
     private readonly releases: Partial<Record<ReleaseVariant, Release>> = {};
     private appRelease?: TaskerAppRelease;
     private appCheck?: Promise<TaskerAppRelease>;
@@ -181,6 +192,7 @@ export class Tasker extends utils.Adapter {
                 const device = this.restoreDevice(id, object);
                 await this.createDeviceStates(device);
                 await this.syncControls(device, objects);
+                await this.syncEvents(device, objects);
                 await this.write(`${devicePath(id)}.info.online`, false);
                 this.devices.set(id, device);
             } catch {
@@ -198,12 +210,13 @@ export class Tasker extends utils.Adapter {
             return;
         }
         this.initialized = true;
+        this.startPhoneReceiver();
         this.timer = this.setInterval(() => this.pollDevices(), this.pollInterval * 1000);
         this.pollDevices();
     }
 
     private restoreDevice(id: string, object: ioBroker.AdapterScopedObject): Device {
-        const { host, port, encryptedToken, enabled, tasks } = object.native;
+        const { host, port, encryptedToken, enabled, tasks, phoneEvents } = object.native;
         if (typeof host !== 'string' || typeof port !== 'number' || typeof encryptedToken !== 'string') {
             throw new Error('Invalid stored device address.');
         }
@@ -214,6 +227,7 @@ export class Tasker extends utils.Adapter {
             name: typeof object.common.name === 'string' ? object.common.name : host,
             enabled: enabled !== false,
             tasks: Array.isArray(tasks) ? tasks.filter(isTaskName) : [],
+            events: typeof phoneEvents === 'string' ? parseEventDefinitions(phoneEvents) : [],
         });
     }
 
@@ -223,7 +237,7 @@ export class Tasker extends utils.Adapter {
             endpoint,
             settings,
             online: false,
-            queue: Promise.resolve(),
+            queues: { commands: Promise.resolve(), events: Promise.resolve() },
             abort: new AbortController(),
             refreshing: false,
         };
@@ -237,18 +251,26 @@ export class Tasker extends utils.Adapter {
         return device;
     }
 
-    private enqueue<T>(device: Device, operation: () => Promise<T>): Promise<T> {
-        const result = device.queue.then(() => {
+    private enqueue<T>(
+        device: Device,
+        operation: () => Promise<T>,
+        queue: keyof Device['queues'] = 'commands',
+    ): Promise<T> {
+        const result = device.queues[queue].then(() => {
             if (this.abort.signal.aborted || device.abort.signal.aborted) {
                 throw new Error('The Tasker device is no longer available.');
             }
             return operation();
         });
-        device.queue = result.then(
+        device.queues[queue] = result.then(
             () => undefined,
             () => undefined,
         );
         return result;
+    }
+
+    private enqueueDeviceChange<T>(device: Device, operation: () => Promise<T>): Promise<T> {
+        return this.enqueue(device, () => this.enqueue(device, operation, 'events'));
     }
 
     private client(device: Device): TaskerClient {
@@ -309,6 +331,7 @@ export class Tasker extends utils.Adapter {
                 encryptedToken: this.encrypt(endpoint.token),
                 enabled: settings.enabled,
                 tasks: settings.tasks,
+                phoneEvents: formatEventDefinitions(settings.events),
             },
         });
     }
@@ -324,7 +347,7 @@ export class Tasker extends utils.Adapter {
         if (this.devices.has(id) || this.adding.has(id)) {
             throw new Error('This Tasker device is already configured.');
         }
-        const device = this.makeDevice(id, endpoint, { name, enabled: true, tasks: [] });
+        const device = this.makeDevice(id, endpoint, { name, enabled: true, tasks: [], events: [] });
         this.adding.add(id);
         try {
             await this.saveDevice(device);
@@ -353,17 +376,23 @@ export class Tasker extends utils.Adapter {
                 }
                 this.validateProtocol(hello);
             }
-            const settings = { ...device.settings, name };
-            await this.saveDevice({ ...device, endpoint: next, settings });
-            device.endpoint = next;
-            device.settings = settings;
+            await this.enqueue(
+                device,
+                async () => {
+                    const settings = { ...device.settings, name };
+                    await this.saveDevice({ ...device, endpoint: next, settings });
+                    device.endpoint = next;
+                    device.settings = settings;
+                },
+                'events',
+            );
         });
         this.pollDevice(device);
     }
 
     async toggleDevice(id: string): Promise<void> {
         const device = this.getDevice(id);
-        await this.enqueue(device, async () => {
+        await this.enqueueDeviceChange(device, async () => {
             const settings = { ...device.settings, enabled: !device.settings.enabled };
             await this.saveDevice({ ...device, settings });
             device.settings = settings;
@@ -376,7 +405,7 @@ export class Tasker extends utils.Adapter {
 
     async removeDevice(id: string): Promise<void> {
         const device = this.getDevice(id);
-        await this.enqueue(device, async () => {
+        await this.enqueueDeviceChange(device, async () => {
             await this.delObjectAsync(devicePath(id), { recursive: true });
             device.abort.abort();
             this.devices.delete(id);
@@ -495,6 +524,68 @@ export class Tasker extends utils.Adapter {
         });
     }
 
+    async configurePhoneEvents(id: string, input: string): Promise<void> {
+        const events = parseEventDefinitions(input);
+        const device = this.getDevice(id);
+        await this.enqueueDeviceChange(device, async () => {
+            const settings = { ...device.settings, events };
+            await this.saveDevice({ ...device, settings });
+            device.settings = settings;
+            await this.syncEvents(device, await this.getAdapterObjectsAsync());
+        });
+    }
+
+    private startPhoneReceiver(): void {
+        const port = this.config.phoneReceiverPort;
+        if (port === undefined || port === 0) {
+            return;
+        }
+        if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+            this.log.error('Phone receiver port must be between 1 and 65535, or 0 to disable the receiver.');
+            return;
+        }
+        const server = createPhoneReceiver(request => this.receivePhoneEvent(request));
+        this.phoneReceiver = server;
+        server.on('error', error => this.log.error(`Phone receiver: ${errorMessage(error)}`));
+        server.listen(port);
+    }
+
+    private async receivePhoneEvent({ deviceId, token, body }: PhoneRequest): Promise<number> {
+        const device = this.devices.get(deviceId);
+        if (!device?.settings.enabled || !matchesPhoneToken(device.endpoint.token, token)) {
+            return 401;
+        }
+        if (!isRecord(body) || typeof body.event !== 'string') {
+            return 400;
+        }
+        const { event, value } = body;
+        const publish = async (): Promise<number> => {
+            if (!device.settings.enabled || !matchesPhoneToken(device.endpoint.token, token)) {
+                return 401;
+            }
+            const definition = device.settings.events.find(entry => entry.id === event);
+            if (!definition) {
+                return 404;
+            }
+            if (
+                (typeof value !== 'string' && typeof value !== 'boolean' && typeof value !== 'number') ||
+                typeof value !== definition.type ||
+                (typeof value === 'number' && !Number.isFinite(value))
+            ) {
+                return 400;
+            }
+            const id = `${devicePath(device.id)}.events.${event}`;
+            const object = await this.getObjectAsync(id);
+            if (object?.type !== 'state' || object.common.type !== definition.type) {
+                return 503;
+            }
+            await this.setStateAsync(id, value, true);
+            return 204;
+        };
+        // A task can wait for its own event to be acknowledged before replying to ioBroker.
+        return this.enqueue(device, publish, 'events');
+    }
+
     private async setStateObject(id: string, common: ioBroker.StateCommon): Promise<void> {
         await this.extendObjectAsync(id, { type: 'state', common, native: {} });
     }
@@ -505,6 +596,7 @@ export class Tasker extends utils.Adapter {
             ['info', 'Device diagnostics'],
             ['control', 'Commands'],
             ['tasks', 'Tasker tasks'],
+            ['events', 'Phone events'],
         ]) {
             await this.setObjectNotExistsAsync(`${path}.${id}`, { type: 'channel', common: { name }, native: {} });
         }
@@ -548,6 +640,26 @@ export class Tasker extends utils.Adapter {
                 }),
             ),
         ]);
+    }
+
+    private async syncEvents(device: Device, objects: Record<string, ioBroker.AdapterScopedObject>): Promise<void> {
+        const prefix = `${devicePath(device.id)}.events.`;
+        const fullPrefix = `${this.namespace}.${prefix}`;
+        const events = new Map(device.settings.events.map(entry => [entry.id, entry.type]));
+        for (const [fullId, object] of Object.entries(objects)) {
+            if (fullId.startsWith(fullPrefix) && object.type === 'state') {
+                const type = events.get(fullId.slice(fullPrefix.length));
+                if (!type || object.common.type !== type) {
+                    await this.delObjectAsync(fullId.slice(this.namespace.length + 1));
+                }
+            }
+        }
+        const roles = { number: 'value', boolean: 'indicator', string: 'text' };
+        await Promise.all(
+            device.settings.events.map(({ id, type }) =>
+                this.setStateObject(`${prefix}${id}`, { name: id, role: roles[type], type, read: true, write: false }),
+            ),
+        );
     }
 
     private write(id: string, value: ioBroker.StateValue): Promise<unknown> {
@@ -855,6 +967,8 @@ export class Tasker extends utils.Adapter {
 
     private async onUnload(callback: () => void): Promise<void> {
         this.abort.abort();
+        this.phoneReceiver?.close();
+        this.phoneReceiver?.closeAllConnections();
         if (this.timer) {
             this.clearInterval(this.timer);
         }
@@ -862,7 +976,7 @@ export class Tasker extends utils.Adapter {
             for (const device of this.devices.values()) {
                 device.abort.abort();
             }
-            await Promise.allSettled([...this.devices.values()].map(device => device.queue));
+            await Promise.allSettled([...this.devices.values()].flatMap(device => Object.values(device.queues)));
             await Promise.allSettled([...this.devices.values()].map(device => this.setOnline(device, false)));
             await this.setStateAsync('info.connection', false, true);
         } finally {

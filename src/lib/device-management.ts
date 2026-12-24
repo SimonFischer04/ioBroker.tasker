@@ -9,6 +9,7 @@ import type {
 } from '@iobroker/dm-utils';
 import type { Tasker } from './adapter';
 import { directReleaseIndex } from './app-updates';
+import { formatEventDefinitions } from './phone-events';
 import { TaskerProjectImportRequiredError, taskerProjectDownloadUrl, taskerProjectVersion } from './project';
 import { deviceUrl, taskId, tokenPattern } from './protocol';
 import type { Endpoint } from './protocol';
@@ -247,6 +248,37 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         title: tr('Load tasks', 'Tasks laden'),
                         description: tr('Select tasks to show as buttons', 'Tasks für Schaltflächen auswählen'),
                         handler: (_device, ctx) => this.refresh(ctx, () => this.taskForm(ctx, id, settings.tasks)),
+                    },
+                    {
+                        id: 'phoneEvents',
+                        title: tr('Phone events', 'Telefonereignisse'),
+                        description: tr(
+                            'Configure states published by Tasker',
+                            'Von Tasker gemeldete Zustände konfigurieren',
+                        ),
+                        handler: (_device, ctx) =>
+                            this.refresh(ctx, async () => {
+                                const data = await ctx.showForm(
+                                    {
+                                        type: 'panel',
+                                        items: {
+                                            events: {
+                                                type: 'text',
+                                                minRows: 3,
+                                                label: tr(
+                                                    'One event per line (name:type)',
+                                                    'Ein Ereignis je Zeile (Name:Typ)',
+                                                ),
+                                                placeholder: 'battery:number\ncar_connected:boolean\nmode:string',
+                                            },
+                                        },
+                                    },
+                                    { data: { events: formatEventDefinitions(settings.events) } },
+                                );
+                                if (data) {
+                                    await this.adapter.configurePhoneEvents(id, String(data.events ?? ''));
+                                }
+                            }),
                     },
                     {
                         id: ACTIONS.ENABLE_DISABLE,

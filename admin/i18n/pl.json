@@ -2,5 +2,7 @@
     "Devices": "Urządzenia",
     "Settings": "Ustawienia",
     "Status interval (seconds)": "Interwał odświeżania stanu (sekundy)",
-    "Download the Tasker project": "Pobierz projekt Tasker"
+    "Download the Tasker project": "Pobierz projekt Tasker",
+    "Phone receiver port (0 disables it)": "Port odbioru zdarzeń telefonu (0 wyłącza odbiornik)",
+    "Download the Tasker outbound project": "Pobierz projekt Tasker do wysyłania zdarzeń"
 }

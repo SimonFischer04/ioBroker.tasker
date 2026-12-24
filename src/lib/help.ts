@@ -18,6 +18,7 @@ Find devices under ${namespace}.devices and match their object names and IDs to 
 - The configured status polling interval is ${interval} seconds.
 - control.runTask accepts the exact name of an existing Tasker task as a string with ack false.
 - tasks.<actionId> is a write-only boolean button for a configured task. Write true with ack false. Each press can start the task again.
+- events.<eventName> holds an acknowledged value published by Tasker. Configure the phone receiver port in Settings and event names and types on the device card.
 - info.handlerVersion reports the active signed handler. info.updateAvailable is true when the bundled revision exceeds the highest revision Tasker has installed. Choose Handler update in Device Manager and confirm to install an available handler.
 - info.projectVersion, info.projectLatestVersion and info.projectUpdateAvailable track the Tasker project. info.projectReimportRequired and info.projectNotice report the need and reason for a manual import. Use Device Manager for the download.
 - info.taskerVersion reports the installed Android app. For the direct-download edition, info.taskerLatestVersion, info.taskerUpdateAvailable and info.taskerDownloadUrl report the latest stable APK and its official link on update. This APK must be installed manually.

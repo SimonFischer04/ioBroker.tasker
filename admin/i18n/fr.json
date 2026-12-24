@@ -2,5 +2,7 @@
     "Devices": "Appareils",
     "Settings": "Paramètres",
     "Status interval (seconds)": "Intervalle d’actualisation de l’état (secondes)",
-    "Download the Tasker project": "Télécharger le projet Tasker"
+    "Download the Tasker project": "Télécharger le projet Tasker",
+    "Phone receiver port (0 disables it)": "Port de réception des événements du téléphone (0 pour désactiver)",
+    "Download the Tasker outbound project": "Télécharger le projet Tasker pour les envois"
 }

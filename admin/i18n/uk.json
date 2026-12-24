@@ -2,5 +2,7 @@
     "Devices": "Пристрої",
     "Settings": "Налаштування",
     "Status interval (seconds)": "Інтервал оновлення стану (секунди)",
-    "Download the Tasker project": "Завантажити проєкт Tasker"
+    "Download the Tasker project": "Завантажити проєкт Tasker",
+    "Phone receiver port (0 disables it)": "Порт приймання подій телефону (0 вимикає приймання)",
+    "Download the Tasker outbound project": "Завантажити проєкт Tasker для надсилання подій"
 }

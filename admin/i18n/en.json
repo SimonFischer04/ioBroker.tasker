@@ -2,5 +2,7 @@
     "Devices": "Devices",
     "Settings": "Settings",
     "Status interval (seconds)": "Status interval (seconds)",
-    "Download the Tasker project": "Download the Tasker project"
+    "Download the Tasker project": "Download the Tasker project",
+    "Phone receiver port (0 disables it)": "Phone receiver port (0 disables it)",
+    "Download the Tasker outbound project": "Download the Tasker outbound project"
 }

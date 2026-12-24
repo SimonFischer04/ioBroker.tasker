@@ -125,7 +125,8 @@
     "messagebox": true
   },
   "native": {
-    "pollInterval": 30
+    "pollInterval": 30,
+    "phoneReceiverPort": 0
   },
   "objects": [],
   "instanceObjects": [

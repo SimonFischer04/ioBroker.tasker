@@ -129,6 +129,13 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                     Object.assign(result, { ok: false, error: 'Tasker could not perform the requested task.' });
                     break;
                 }
+                try {
+                    await device.onRun?.(task);
+                } catch (error) {
+                    response.statusCode = 500;
+                    Object.assign(result, { ok: false, error: String(error) });
+                    break;
+                }
                 device.calls.push(task);
                 break;
             default:
@@ -234,7 +241,11 @@ tests.integration(path.join(__dirname, '..'), {
             it('pairs two phones and handles controls, updates and help over the actual adapter message bus', async function () {
                 this.timeout(60_000);
                 const harness = getHarness();
-                await harness.changeAdapterConfig('tasker', { native: { pollInterval: 5 } });
+                const reservation = createServer();
+                await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
+                const phoneReceiverPort = reservation.address().port;
+                await new Promise(resolve => reservation.close(resolve));
+                await harness.changeAdapterConfig('tasker', { native: { pollInterval: 5, phoneReceiverPort } });
                 const config = await harness.getAdapterConfig();
                 assert.equal(config.common.supportedMessages.deviceManager, true);
                 assert.equal(config.common.supportedMessages.help, true);
@@ -355,6 +366,30 @@ tests.integration(path.join(__dirname, '..'), {
                     'direct APK update states did not reach the expected values',
                 );
                 assert.equal(await value(direct, 'info.lastCommandError'), '');
+
+                const events = await deviceAction(direct, 'phoneEvents');
+                assert.equal(events.type, 'form');
+                assert.equal(
+                    (await progress(events, { data: { events: 'battery:number\ncar_connected:boolean' } })).result?.refresh,
+                    'devices',
+                );
+                const postEvent = (body, bearer = token, signal) =>
+                    fetch(`http://127.0.0.1:${phoneReceiverPort}/iobroker/${direct.deviceId}/events`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                        signal,
+                    });
+                assert.equal((await postEvent({ event: 'battery', value: 42 }, 'cd'.repeat(32))).status, 401);
+                assert.equal((await postEvent({ event: 'battery', value: '42' })).status, 400);
+                assert.equal((await postEvent({ event: 'unknown', value: 42 })).status, 404);
+                assert.equal((await postEvent({ event: 'battery', value: 'x'.repeat(9000) })).status, 413);
+                assert.equal((await postEvent({ event: 'battery', value: 42 })).status, 204);
+                assert.equal((await postEvent({ event: 'car_connected', value: false })).status, 204);
+                assert.equal(await value(direct, 'events.battery'), 42);
+                assert.equal((await state(direct, 'events.car_connected')).ack, true);
+                assert.equal(await value(direct, 'events.car_connected'), false);
+
                 await until(
                     async () => (await value(tablet, 'info.projectReimportRequired')) === true,
                     'tablet did not report the required project reimport',
@@ -543,7 +578,13 @@ tests.integration(path.join(__dirname, '..'), {
                 direct.tasksOffline = false;
                 direct.offline = false;
 
+                direct.onRun = async () => {
+                    const report = await postEvent({ event: 'battery', value: 43 }, token, AbortSignal.timeout(5_000));
+                    assert.equal(report.status, 204);
+                };
                 assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
+                delete direct.onRun;
+                assert.equal(await value(direct, 'events.battery'), 43);
                 assert.deepEqual(direct.calls, [notificationTask]);
                 const missing = await runTask(direct, calendarTask);
                 assert.equal(missing.ok, false);
