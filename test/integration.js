@@ -129,6 +129,13 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
                     Object.assign(result, { ok: false, error: 'Tasker could not perform the requested task.' });
                     break;
                 }
+                try {
+                    await device.onRun?.(task);
+                } catch (error) {
+                    response.statusCode = 500;
+                    Object.assign(result, { ok: false, error: String(error) });
+                    break;
+                }
                 device.calls.push(task);
                 break;
             default:
@@ -366,11 +373,12 @@ tests.integration(path.join(__dirname, '..'), {
                     (await progress(events, { data: { events: 'battery:number\ncar_connected:boolean' } })).result?.refresh,
                     'devices',
                 );
-                const postEvent = (body, bearer = token) =>
+                const postEvent = (body, bearer = token, signal) =>
                     fetch(`http://127.0.0.1:${phoneReceiverPort}/iobroker/${direct.deviceId}/events`, {
                         method: 'POST',
                         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
                         body: JSON.stringify(body),
+                        signal,
                     });
                 assert.equal((await postEvent({ event: 'battery', value: 42 }, 'cd'.repeat(32))).status, 401);
                 assert.equal((await postEvent({ event: 'battery', value: '42' })).status, 400);
@@ -570,7 +578,13 @@ tests.integration(path.join(__dirname, '..'), {
                 direct.tasksOffline = false;
                 direct.offline = false;
 
+                direct.onRun = async () => {
+                    const report = await postEvent({ event: 'battery', value: 43 }, token, AbortSignal.timeout(5_000));
+                    assert.equal(report.status, 204);
+                };
                 assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
+                delete direct.onRun;
+                assert.equal(await value(direct, 'events.battery'), 43);
                 assert.deepEqual(direct.calls, [notificationTask]);
                 const missing = await runTask(direct, calendarTask);
                 assert.equal(missing.ok, false);
