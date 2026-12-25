@@ -81,6 +81,14 @@ sendTo('tasker.0', 'help', {}, response => log(response.help));
 
 The adapter writes the value to `tasker.0.devices.<deviceId>.events.<eventName>` with `ack: true`. Use a trigger that fires on updates if repeated reports with the same value should run your automation. To publish from a custom Tasker task, POST `{"event":"battery","value":42}` to `/iobroker/<deviceId>/events` with the device's bearer token. A successful publish returns HTTP 204.
 
+## Recover after an IP change
+
+1. Enable the phone receiver and set `%IoBrokerReceiver` as described above. If you already imported **ioBroker Outbound**, replace it with the updated [outbound project](admin/TaskerOutbound.prj.xml).
+2. Open **Edit Tasker device** on the ioBroker device card and enable **Update address from verified phone check-ins**.
+3. Use **ioBroker Check In** as a Tasker profile's entry task when your phone joins the Wi-Fi network. The task takes no parameters.
+
+The phone should reach the receiver directly over the LAN or VPN. ioBroker uses the connection's source IP and the device's existing Tasker port to contact the phone. It saves the address after Tasker accepts the stored token and returns the paired device ID. If verification fails, the task reports HTTP 409 and ioBroker keeps the previous address.
+
 ## Updates
 
 - **Handler.** The adapter ships a signed handler and installs compatible updates over HTTP. Tasker verifies the package and self-tests it before activation. After a rollback, the adapter waits for a signed revision newer than the highest revision Tasker has installed.

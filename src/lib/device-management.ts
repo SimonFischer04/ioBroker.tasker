@@ -227,9 +227,18 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         description: tr('Edit connection', 'Verbindung bearbeiten'),
                         handler: (_device, ctx) =>
                             this.refresh(ctx, async () => {
-                                const result = await this.connectionForm(ctx, { name: settings.name, address });
+                                const result = await this.connectionForm(ctx, {
+                                    name: settings.name,
+                                    address,
+                                    recoverAddress: settings.recoverAddress,
+                                });
                                 if (result) {
-                                    await this.adapter.editDevice(id, result.endpoint, result.name);
+                                    await this.adapter.editDevice(
+                                        id,
+                                        result.endpoint,
+                                        result.name,
+                                        result.recoverAddress,
+                                    );
                                 }
                             }),
                     },
@@ -353,8 +362,8 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
 
     private async connectionForm(
         ctx: ActionContext,
-        previous?: { name: string; address: string },
-    ): Promise<{ name: string; endpoint: Endpoint } | undefined> {
+        previous?: { name: string; address: string; recoverAddress: boolean },
+    ): Promise<{ name: string; endpoint: Endpoint; recoverAddress: boolean } | undefined> {
         const separator = previous?.address.lastIndexOf(':') ?? -1;
         const data = await ctx.showForm(
             {
@@ -367,6 +376,15 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                         type: 'password',
                         label: previous ? tr('New token (optional)', 'Neuer Token (optional)') : 'Token',
                     },
+                    ...(previous && {
+                        recoverAddress: {
+                            type: 'checkbox',
+                            label: tr(
+                                'Update address from verified phone check-ins',
+                                'Adresse anhand geprüfter Telefonmeldungen aktualisieren',
+                            ),
+                        },
+                    }),
                 },
             },
             {
@@ -378,6 +396,7 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
                     host: previous?.address.slice(0, separator) ?? '',
                     port: previous ? Number(previous.address.slice(separator + 1)) : 1821,
                     token: '',
+                    recoverAddress: previous?.recoverAddress ?? false,
                 },
             },
         );
@@ -391,7 +410,11 @@ export class TaskerDeviceManagement extends DeviceManagement<Tasker> {
         if ((!previous || token) && !tokenPattern.test(token)) {
             throw new Error('Enter the 64-character token from Tasker.');
         }
-        return { name: String(data.name ?? '').trim() || host, endpoint: { host, port, token } };
+        return {
+            name: String(data.name ?? '').trim() || host,
+            endpoint: { host, port, token },
+            recoverAddress: data.recoverAddress === true,
+        };
     }
 
     private async taskForm(ctx: ActionContext, id: string, selected: string[]): Promise<void> {

@@ -16,9 +16,10 @@ function renderTask(id, name, source) {
 
 const xml = `<TaskerData sr="" dvi="1" tv="6.6.18">
   <Project sr="proj0" ve="2">
-    <cdate>${stamp}</cdate><name>ioBroker Outbound</name><tids>9021</tids>
+    <cdate>${stamp}</cdate><name>ioBroker Outbound</name><tids>9021,9022</tids>
   </Project>
 ${renderTask(9021, 'ioBroker Send Event', 'tasker/send-event.java')}
+${renderTask(9022, 'ioBroker Check In', 'tasker/check-in.java')}
 </TaskerData>
 `;
 
