@@ -63,6 +63,7 @@ async function phone(deviceId, edition, projectVersion, handlerVersion = 0, task
         switch (op) {
             case 'hello':
                 device.helloRequests++;
+                await device.onHello?.();
                 Object.assign(result, {
                     deviceId: device.reportedId ?? deviceId,
                     projectVersion: device.projectVersion,
@@ -417,9 +418,23 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal((await directObject()).native.host, 'localhost');
                 direct.reportedId = undefined;
                 direct.onRun = async () => {
-                    const reply = await checkIn({}, token, AbortSignal.timeout(5_000));
-                    assert.equal(reply.status, 204);
-                    assert.equal((await directObject()).native.host, '127.0.0.1');
+                    const probeStarted = Promise.withResolvers();
+                    const finishProbe = Promise.withResolvers();
+                    direct.onHello = async () => {
+                        delete direct.onHello;
+                        probeStarted.resolve();
+                        await finishProbe.promise;
+                    };
+                    const first = checkIn({}, token, AbortSignal.timeout(8_000));
+                    try {
+                        await Promise.race([probeStarted.promise, first]);
+                        const second = await checkIn({}, token, AbortSignal.timeout(4_000));
+                        assert.equal(second.status, 204);
+                        assert.equal((await directObject()).native.host, '127.0.0.1');
+                    } finally {
+                        finishProbe.resolve();
+                        assert.equal((await first).status, 204);
+                    }
                 };
                 assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
                 delete direct.onRun;

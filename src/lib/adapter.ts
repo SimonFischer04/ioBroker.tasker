@@ -48,7 +48,8 @@ type Device = {
     endpoint: Endpoint;
     settings: DeviceSettings;
     online: boolean;
-    queues: { commands: Promise<void>; events: Promise<void>; checkIns: Promise<void> };
+    queues: { commands: Promise<void>; events: Promise<void> };
+    checkIns: { lastReceived: number; lastAccepted: number };
     abort: AbortController;
     refreshing: boolean;
     handlerVersion?: number;
@@ -240,7 +241,8 @@ export class Tasker extends utils.Adapter {
             endpoint,
             settings,
             online: false,
-            queues: { commands: Promise.resolve(), events: Promise.resolve(), checkIns: Promise.resolve() },
+            queues: { commands: Promise.resolve(), events: Promise.resolve() },
+            checkIns: { lastReceived: 0, lastAccepted: 0 },
             abort: new AbortController(),
             refreshing: false,
         };
@@ -400,6 +402,10 @@ export class Tasker extends utils.Adapter {
                     await this.saveDevice({ ...device, endpoint, settings });
                     device.endpoint = endpoint;
                     device.settings = settings;
+                    if (connectionChanged) {
+                        // In-flight check-ins used the previous connection settings.
+                        device.checkIns = { lastReceived: 0, lastAccepted: 0 };
+                    }
                 },
                 'events',
             );
@@ -585,17 +591,16 @@ export class Tasker extends utils.Adapter {
         if (!isRecord(body)) {
             return 400;
         }
-        const checkIn = action === 'check-in';
-        const handle = async (): Promise<number> => {
+        if (action === 'check-in') {
+            return this.recoverDeviceAddress(device, remoteAddress, body, signal);
+        }
+        const publish = async (): Promise<number> => {
             if (!device.settings.enabled || !matchesPhoneToken(device.endpoint.token, token)) {
                 return 401;
             }
-            return checkIn
-                ? this.recoverDeviceAddress(device, remoteAddress, body, signal)
-                : this.publishPhoneEvent(device, body);
+            return this.publishPhoneEvent(device, body);
         };
-        // Tasker can wait for this response while an ioBroker command is still running.
-        return this.enqueue(device, handle, checkIn ? 'checkIns' : 'events');
+        return this.enqueue(device, publish, 'events');
     }
 
     private async publishPhoneEvent(device: Device, { event, value }: Record<string, unknown>): Promise<number> {
@@ -635,10 +640,11 @@ export class Tasker extends utils.Adapter {
             return 400;
         }
         const host = peer.startsWith('::ffff:') && isIP(peer.slice(7)) === 4 ? peer.slice(7) : peer;
-        const previous = device.endpoint;
-        const endpoint = { ...previous, host };
-        const signal = AbortSignal.any([device.abort.signal, requestSignal]);
+        const signal = AbortSignal.any([this.abort.signal, device.abort.signal, requestSignal]);
         signal.throwIfAborted();
+        const checkIns = device.checkIns;
+        const sequence = ++checkIns.lastReceived;
+        const endpoint = { ...device.endpoint, host };
         try {
             await this.verifyEndpoint(device, endpoint, signal);
         } catch {
@@ -653,14 +659,19 @@ export class Tasker extends utils.Adapter {
             if (!device.settings.recoverAddress) {
                 return 403;
             }
-            if (device.endpoint !== previous) {
+            if (device.checkIns !== checkIns) {
                 return 409;
             }
-            if (previous.host === host) {
+            if (device.endpoint.host === host) {
+                checkIns.lastAccepted = Math.max(checkIns.lastAccepted, sequence);
                 return 204;
+            }
+            if (sequence < checkIns.lastAccepted) {
+                return 409;
             }
             await this.saveDevice({ ...device, endpoint }, signal);
             device.endpoint = endpoint;
+            checkIns.lastAccepted = sequence;
             this.log.info(`Updated the address of Tasker device ${JSON.stringify(device.settings.name)} to ${host}.`);
             this.pollDevice(device);
             return 204;
