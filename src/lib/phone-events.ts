@@ -46,6 +46,7 @@ export interface PhoneRequest {
     action: 'events' | 'check-in';
     remoteAddress?: string;
     body: unknown;
+    signal: AbortSignal;
 }
 
 function reply(response: ServerResponse, status: number): void {
@@ -88,16 +89,22 @@ async function receive(
         reply(response, 400);
         return;
     }
-    reply(
-        response,
-        await publish({
-            deviceId: match[1],
-            token,
-            action: match[2] === 'check-in' ? 'check-in' : 'events',
-            remoteAddress: request.socket.remoteAddress,
-            body,
-        }),
-    );
+    if (response.destroyed) {
+        return;
+    }
+    const abort = new AbortController();
+    response.once('close', () => abort.abort());
+    const status = await publish({
+        deviceId: match[1],
+        token,
+        action: match[2] === 'check-in' ? 'check-in' : 'events',
+        remoteAddress: request.socket.remoteAddress,
+        body,
+        signal: abort.signal,
+    });
+    if (!response.destroyed) {
+        reply(response, status);
+    }
 }
 
 export function createPhoneReceiver(publish: (message: PhoneRequest) => Promise<number>): Server {

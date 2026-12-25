@@ -390,7 +390,7 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal((await state(direct, 'events.car_connected')).ack, true);
                 assert.equal(await value(direct, 'events.car_connected'), false);
 
-                const checkIn = (body = {}, bearer = token) =>
+                const checkIn = (body = {}, bearer = token, signal) =>
                     fetch(`http://127.0.0.1:${phoneReceiverPort}/iobroker/${direct.deviceId}/check-in`, {
                         method: 'POST',
                         headers: {
@@ -399,6 +399,7 @@ tests.integration(path.join(__dirname, '..'), {
                             'X-Forwarded-For': '192.0.2.1',
                         },
                         body: JSON.stringify(body),
+                        signal,
                     });
                 assert.equal((await checkIn()).status, 403);
                 const addressForm = await deviceAction(direct, 'settings');
@@ -415,7 +416,14 @@ tests.integration(path.join(__dirname, '..'), {
                 assert.equal((await checkIn()).status, 409);
                 assert.equal((await directObject()).native.host, 'localhost');
                 direct.reportedId = undefined;
-                assert.equal((await checkIn()).status, 204);
+                direct.onRun = async () => {
+                    const reply = await checkIn({}, token, AbortSignal.timeout(5_000));
+                    assert.equal(reply.status, 204);
+                    assert.equal((await directObject()).native.host, '127.0.0.1');
+                };
+                assert.deepEqual(await runTask(direct, notificationTask), { ok: true });
+                delete direct.onRun;
+                assert.deepEqual(direct.calls.splice(0), [notificationTask]);
                 const recovered = await directObject();
                 assert.equal(recovered.native.host, '127.0.0.1');
                 assert.equal(recovered.native.port, direct.port);
